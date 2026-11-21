@@ -195,8 +195,8 @@ class YOLOv5Detector:
     def predict(self, img):
         # 对图片进行处理
 
-        im0 = img.copy()
-        im = letterbox(im0, self.img_size, self.model.stride, auto=self.model.pt)[0]
+        im0_shape = img.shape
+        im = letterbox(img, self.img_size, self.model.stride, auto=self.model.pt)[0]
         # cv2.imshow('im', im)
         im = im.transpose((2, 0, 1))[::-1]  # HWC to CHW, BGR to RGB
         im = np.ascontiguousarray(im)
@@ -222,7 +222,7 @@ class YOLOv5Detector:
             # gn = torch.tensor(im0.shape)[[1, 0, 1, 0]]  # normalization gain whwh
             if len(det):
 
-                det[:, :4] = scale_boxes(im.shape[2:], det[:, :4], im0.shape).round()
+                det[:, :4] = scale_boxes(im.shape[2:], det[:, :4], im0_shape).round()
                 # print(det)
                 for *xyxy, conf, cls in reversed(det):
                     xywh = (xyxy2xywh(torch.tensor(xyxy).view(1, 4))).view(-1).tolist()
