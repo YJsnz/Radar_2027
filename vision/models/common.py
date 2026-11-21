@@ -651,6 +651,26 @@ class DetectMultiBackend(nn.Module):
     def from_numpy(self, x):
         return torch.from_numpy(x).to(self.device) if isinstance(x, np.ndarray) else x
 
+    def forward_cuda_graph(self, im):
+        """Execute a static TensorRT binding on the current CUDA stream."""
+        if not self.engine or self.dynamic or self.trt_stream is None:
+            raise RuntimeError("CUDA Graph 只支持固定尺寸的 TensorRT execute_async_v3 引擎")
+        if tuple(im.shape) != tuple(self.bindings['images'].shape):
+            raise ValueError(
+                f"CUDA Graph 输入尺寸必须为 {self.bindings['images'].shape}，收到 {tuple(im.shape)}"
+            )
+        if im.dtype != self.bindings['images'].data.dtype:
+            raise ValueError(
+                f"CUDA Graph 输入类型必须为 {self.bindings['images'].data.dtype}，收到 {im.dtype}"
+            )
+
+        self.context.set_tensor_address('images', int(im.data_ptr()))
+        for name in self.output_names:
+            self.context.set_tensor_address(name, int(self.bindings[name].data.data_ptr()))
+        if not self.context.execute_async_v3(torch.cuda.current_stream(im.device).cuda_stream):
+            raise RuntimeError("TensorRT execute_async_v3 失败")
+        return [self.bindings[name].data for name in sorted(self.output_names)]
+
     def warmup(self, imgsz=(1, 3, 640, 640)):
         # Warmup model by running inference once
         warmup_types = self.pt, self.jit, self.onnx, self.engine, self.saved_model, self.pb, self.triton

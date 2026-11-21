@@ -68,6 +68,8 @@ inference:
   armor_img_size: [1280, 1280]  # 装甲板模型输入 [高, 宽]，需与 armor.engine 一致
   armor_canvas_size: [640, 640]  # 保持原 ROI 画布，推理前放大到 1280，使装甲板像素实际翻倍
   armor_conf_threshold: 0.4  # 适度提高远距离/暗装甲板召回，后续仍需连续帧与颜色确认
+  cuda_graph: true  # 固定尺寸 TensorRT 推理图；动态引擎自动回退
+  preprocess_backend: 'opencv'  # opencv / cvcuda；CV-CUDA 会在 GPU 裁 ROI、缩放和归一化
 
 armor_selection:
   # 每个车框ROI内装甲板的选择方式：

@@ -33,6 +33,7 @@ from utils.torch_utils import select_device
 from utils.plots import Annotator
 from models.common import DetectMultiBackend, get_tensorrt_logger
 from utils.augmentations import letterbox
+from cvcuda_preprocess import CVCudaPreprocessor
 
 
 def _resolve_tensorrt_engine(weights_path, device):
@@ -118,7 +119,7 @@ def _resolve_tensorrt_engine(weights_path, device):
 class YOLOv5Detector:
     def __init__(self, weights_path, img_size=(640, 640), conf_thres=0.70, iou_thres=0.2, max_det=10,
                  device='', classes=None, agnostic_nms=False, augment=False, visualize=False, half=True, dnn=False,
-                 data='data/coco128.yaml', ui=False):
+                 data='data/coco128.yaml', ui=False, cuda_graph=False, preprocess_backend='opencv'):
         # 设置设备：TensorRT 与比赛主程序显式请求 GPU 时不得静默切到 CPU。
         self.ui = ui
         requested_device = str(device).strip().lower() if device is not None else ''
@@ -165,6 +166,14 @@ class YOLOv5Detector:
 
         stride, self.names, pt, jit, onnx, engine = self.model.stride, self.model.names, self.model.pt, self.model.jit, self.model.onnx, self.model.engine
         self.img_size = check_img_size(img_size, s=stride)
+        self.preprocessing_backend = str(preprocess_backend).strip().lower()
+        if self.preprocessing_backend not in ('opencv', 'cvcuda'):
+            raise ValueError("preprocess_backend 仅支持 opencv 或 cvcuda")
+        self.cvcuda_preprocessor = (
+            CVCudaPreprocessor(self.device)
+            if self.preprocessing_backend == 'cvcuda'
+            else None
+        )
         self._gpu_rgb_channel_indices = (
             torch.tensor((2, 1, 0), dtype=torch.long, device=self.device)
             if engine and self.device.type == 'cuda'
@@ -184,6 +193,12 @@ class YOLOv5Detector:
         self.visualize = visualize
         bs = 1
         self.model.warmup(imgsz=(1 if pt or self.model.triton else bs, 3, *self.img_size))
+        self._cuda_graph = None
+        self._cuda_graph_input = None
+        self._cuda_graph_outputs = None
+        self._cuda_graph_stream = None
+        if cuda_graph:
+            self._initialize_cuda_graph()
 
     @property
     def supports_dynamic_batch(self):
@@ -197,44 +212,130 @@ class YOLOv5Detector:
             return isinstance(batch_dimension, str) or batch_dimension in (None, -1)
         return False
 
+    @property
+    def supports_cuda_graph(self):
+        return bool(
+            self.model.engine
+            and not self.model.dynamic
+            and self.model.trt_stream is not None
+            and hasattr(self.model, 'forward_cuda_graph')
+        )
+
+    def _initialize_cuda_graph(self):
+        if not self.supports_cuda_graph:
+            print("CUDA Graph 不适用于当前后端或动态 TensorRT 引擎，回退普通推理")
+            return
+
+        try:
+            self._cuda_graph_input = torch.empty_like(self.model.bindings['images'].data)
+            self._cuda_graph_stream = torch.cuda.Stream(device=self.device)
+            with torch.cuda.stream(self._cuda_graph_stream):
+                self.model.forward_cuda_graph(self._cuda_graph_input)
+            self._cuda_graph_stream.synchronize()
+
+            self._cuda_graph = torch.cuda.CUDAGraph()
+            with torch.cuda.graph(self._cuda_graph, stream=self._cuda_graph_stream):
+                self._cuda_graph_outputs = self.model.forward_cuda_graph(self._cuda_graph_input)
+            self._cuda_graph_stream.synchronize()
+            print(f"TensorRT CUDA Graph 已捕获: {self.img_size[1]}x{self.img_size[0]}")
+        except Exception as error:
+            self._cuda_graph = None
+            self._cuda_graph_input = None
+            self._cuda_graph_outputs = None
+            self._cuda_graph_stream = None
+            print(f"TensorRT CUDA Graph 捕获失败，回退普通推理: {error}")
+
+    def _run_model(self, im):
+        if self._cuda_graph is None:
+            return self.model(im, augment=self.augment, visualize=self.visualize)
+
+        current_stream = torch.cuda.current_stream(self.device)
+        self._cuda_graph_stream.wait_stream(current_stream)
+        with torch.cuda.stream(self._cuda_graph_stream):
+            self._cuda_graph_input.copy_(im)
+            self._cuda_graph.replay()
+        current_stream.wait_stream(self._cuda_graph_stream)
+        return self._cuda_graph_outputs
+
     def predict(self, img, annotate=True):
         # 对图片进行处理
 
         im0_shape = img.shape
-        can_prepare_on_gpu = (
-            self._gpu_rgb_channel_indices is not None
-            and img.ndim == 3
-            and img.shape[2] == 3
-            and img.dtype == np.uint8
-            and img.flags.c_contiguous
-        )
-        if can_prepare_on_gpu:
-            # Keep OpenCV's exact resize/padding behavior when needed, but defer
-            # the BGR-to-RGB and HWC-to-CHW copy until after the CUDA upload.
-            # Same-size ROI canvases skip letterbox because it is an identity.
-            bgr = (
-                img
-                if tuple(img.shape[:2]) == tuple(self.img_size)
-                else letterbox(img, self.img_size, self.model.stride, auto=self.model.pt)[0]
+        if self.cvcuda_preprocessor is not None:
+            im = self.cvcuda_preprocessor.prepare(
+                img,
+                self.img_size,
+                stride=self.model.stride,
+                auto=self.model.pt,
             )
-            im = torch.from_numpy(bgr).to(self.device)
-            im = im.permute(2, 0, 1).index_select(0, self._gpu_rgb_channel_indices)
-            im = im.unsqueeze(0).float()
-            im /= 255
         else:
-            im = letterbox(img, self.img_size, self.model.stride, auto=self.model.pt)[0]
-            # cv2.imshow('im', im)
-            im = im.transpose((2, 0, 1))[::-1]  # HWC to CHW, BGR to RGB
-            im = np.ascontiguousarray(im)
+            can_prepare_on_gpu = (
+                self._gpu_rgb_channel_indices is not None
+                and img.ndim == 3
+                and img.shape[2] == 3
+                and img.dtype == np.uint8
+                and img.flags.c_contiguous
+            )
+            if can_prepare_on_gpu:
+                # Keep OpenCV's exact resize/padding behavior when needed, but defer
+                # the BGR-to-RGB and HWC-to-CHW copy until after the CUDA upload.
+                # Same-size ROI canvases skip letterbox because it is an identity.
+                bgr = (
+                    img
+                    if tuple(img.shape[:2]) == tuple(self.img_size)
+                    else letterbox(img, self.img_size, self.model.stride, auto=self.model.pt)[0]
+                )
+                im = torch.from_numpy(bgr).to(self.device)
+                im = im.permute(2, 0, 1).index_select(0, self._gpu_rgb_channel_indices)
+                im = im.unsqueeze(0).float()
+                im /= 255
+            else:
+                im = letterbox(img, self.img_size, self.model.stride, auto=self.model.pt)[0]
+                # cv2.imshow('im', im)
+                im = im.transpose((2, 0, 1))[::-1]  # HWC to CHW, BGR to RGB
+                im = np.ascontiguousarray(im)
 
-            im = torch.from_numpy(im).to(self.device)
-            im = im.float()
-            im /= 255
-            if len(im.shape) == 3:
-                im = im[None]  # expand for batch dim
+                im = torch.from_numpy(im).to(self.device)
+                im = im.float()
+                im /= 255
+                if len(im.shape) == 3:
+                    im = im[None]  # expand for batch dim
 
-        # 预测
-        pred = self.model(im, augment=self.augment, visualize=self.visualize)
+        return self._predict_tensor(im, im0_shape, image=img, annotate=annotate)
+
+    def predict_packed_rois(self, image, roi_positions, canvas_size, padding=10, include_display=False):
+        """Run legacy armor canvases using GPU crop, packing, and preprocessing."""
+        if self.cvcuda_preprocessor is None:
+            raise RuntimeError("predict_packed_rois 需要 preprocess_backend=cvcuda")
+
+        canvas_height, canvas_width = int(canvas_size[1]), int(canvas_size[0])
+        outputs = []
+        for canvas, rois, display in self.cvcuda_preprocessor.pack_rois(
+            image,
+            roi_positions,
+            canvas_size,
+            padding=padding,
+            include_display=include_display,
+        ):
+            im = self.cvcuda_preprocessor.prepare_chw(
+                canvas,
+                self.img_size,
+                stride=self.model.stride,
+                auto=self.model.pt,
+            )
+            detections = self._predict_tensor(
+                im,
+                (canvas_height, canvas_width, 3),
+                image=None,
+                annotate=False,
+            )
+            if display is not None:
+                self.draw_detections(display, detections)
+            outputs.append((detections, rois, display))
+        return outputs
+
+    def _predict_tensor(self, im, im0_shape, image=None, annotate=True):
+        pred = self._run_model(im)
 
         # NMS
         pred = non_max_suppression(pred, self.conf_thres, self.iou_thres, self.classes, self.agnostic_nms,
@@ -260,8 +361,8 @@ class YOLOv5Detector:
                     xywh = (xyxy2xywh(torch.tensor(xyxy).view(1, 4))).view(-1).tolist()
                     xywh = [round(x) for x in xywh]
                     xywh = [xywh[0] - xywh[2] // 2, xywh[1] - xywh[3] // 2, xywh[2], xywh[3]]
-                    if self.ui and annotate:
-                        annotator = Annotator(np.ascontiguousarray(img), line_width=3, example=str(self.names))
+                    if self.ui and annotate and image is not None:
+                        annotator = Annotator(np.ascontiguousarray(image), line_width=3, example=str(self.names))
                         # print(int(cls))
                         label = f'{self.names[class_id]} {conf:.2f}'
                         annotator.box_label(xyxy, label, color=self.colors[class_id])
@@ -317,13 +418,25 @@ class YOLOv5Detector:
             if image is None or image.size == 0:
                 raise ValueError('batch 中存在空图像')
             original = np.ascontiguousarray(image)
-            resized = letterbox(original, self.img_size, self.model.stride, auto=False)[0]
-            resized = resized.transpose((2, 0, 1))[::-1]
-            prepared.append(np.ascontiguousarray(resized))
+            if self.cvcuda_preprocessor is not None:
+                tensor_image = self.cvcuda_preprocessor.prepare(
+                    original,
+                    self.img_size,
+                    stride=self.model.stride,
+                    auto=False,
+                )
+                prepared.append(tensor_image)
+            else:
+                resized = letterbox(original, self.img_size, self.model.stride, auto=False)[0]
+                resized = resized.transpose((2, 0, 1))[::-1]
+                prepared.append(np.ascontiguousarray(resized))
             originals.append(original)
 
-        tensor = torch.from_numpy(np.stack(prepared, axis=0)).to(self.device)
-        tensor = tensor.float() / 255.0
+        if self.cvcuda_preprocessor is not None:
+            tensor = torch.cat(prepared, dim=0)
+        else:
+            tensor = torch.from_numpy(np.stack(prepared, axis=0)).to(self.device)
+            tensor = tensor.float() / 255.0
         predictions = self.model(tensor, augment=self.augment, visualize=self.visualize)
         predictions = non_max_suppression(
             predictions,
