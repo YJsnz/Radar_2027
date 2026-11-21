@@ -17,6 +17,21 @@ JSON 的 `map_points[0]`、`map_points[1]` 分别是两层的 `[x, y]` 数组。
 
 分辨率适配验证（2026-11-13）：在离屏 Qt 的 1×、2× 缩放下，分别检查 640×480、1024×640、1920×1080、3840×2160 逻辑窗口；确认地图自动适应完整可用区域、操作区无横向裁切、手动比例在窗口调整后保留、分隔条生效、拖点跟随鼠标且保存仍使用原图坐标。已检查截图，尚未在用户实际多屏桌面上复验。
 
+## 2027 地图检查报告
+
+从仓库根目录运行：
+
+```bash
+vision/.venv/bin/python -m tool.check_2027_map --side B --output /tmp/map2027-blue.html
+vision/.venv/bin/python -m tool.check_2027_map --side R --output /tmp/map2027-red.html
+```
+
+报告会校验共享地图档案、底图、两层 mask 和点集，显示标定候选点、250 cm 参考网格、地图边界、两层 mask、CAD 地形区域编号及该侧像素到参考场地坐标的换算。HTML 内嵌素材，保存后可离线打开。区域类别用于 CAD 几何审阅，不代表可通行区、规则禁区或相机遮挡区。
+
+有符合当前地图档案的两层外参矩阵时，可追加 `--calibration vision/calibration-2027/blue.npy`（红方使用 `red.npy`）。工具会校验矩阵与 `_points.npz` 的地图绑定和哈希，并显示拟合点残差向量及平均、P95、最大值。残差来自参与拟合的点，不是独立现场精度验收。当前无真实 2027 外参矩阵时，报告只显示候选点和素材状态，不虚构残差。
+
+2026-11-21 已生成红、蓝两侧离线报告，检查档案哈希、图像尺寸、候选点、区域标签和各侧坐标换算；没有可用于真实残差核验的 2027 矩阵，也未做现场坐标精度验收。
+
 ## 迈德威视内参标定
 
 运行 `./tool/start_intrinsic_calibration.sh`。所有采集/棋盘参数在 [intrinsic_calibration.yaml](intrinsic_calibration.yaml) 填写，棋盘格行列数和实测方格边长默认留空；标定报告导出后，比赛与地图标定的统一去畸变配置见 [内参运行时接入说明](../docs/2027-adaptation/intrinsic_runtime_integration.md)，工具输出与边界见 [内参标定说明](INTRINSIC_CALIBRATION.md)。
