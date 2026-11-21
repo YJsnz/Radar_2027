@@ -165,6 +165,11 @@ class YOLOv5Detector:
 
         stride, self.names, pt, jit, onnx, engine = self.model.stride, self.model.names, self.model.pt, self.model.jit, self.model.onnx, self.model.engine
         self.img_size = check_img_size(img_size, s=stride)
+        self._gpu_rgb_channel_indices = (
+            torch.tensor((2, 1, 0), dtype=torch.long, device=self.device)
+            if engine and self.device.type == 'cuda'
+            else None
+        )
         self.colors = [[random.randint(0, 255) for _ in range(3)] for _ in self.names]
         self.half = False  # 当前模型配置使用全精度
         if pt or jit:
@@ -196,16 +201,37 @@ class YOLOv5Detector:
         # 对图片进行处理
 
         im0_shape = img.shape
-        im = letterbox(img, self.img_size, self.model.stride, auto=self.model.pt)[0]
-        # cv2.imshow('im', im)
-        im = im.transpose((2, 0, 1))[::-1]  # HWC to CHW, BGR to RGB
-        im = np.ascontiguousarray(im)
+        can_prepare_on_gpu = (
+            self._gpu_rgb_channel_indices is not None
+            and img.ndim == 3
+            and img.shape[2] == 3
+            and img.dtype == np.uint8
+            and img.flags.c_contiguous
+        )
+        if can_prepare_on_gpu:
+            # Keep OpenCV's exact resize/padding behavior when needed, but defer
+            # the BGR-to-RGB and HWC-to-CHW copy until after the CUDA upload.
+            # Same-size ROI canvases skip letterbox because it is an identity.
+            bgr = (
+                img
+                if tuple(img.shape[:2]) == tuple(self.img_size)
+                else letterbox(img, self.img_size, self.model.stride, auto=self.model.pt)[0]
+            )
+            im = torch.from_numpy(bgr).to(self.device)
+            im = im.permute(2, 0, 1).index_select(0, self._gpu_rgb_channel_indices)
+            im = im.unsqueeze(0).float()
+            im /= 255
+        else:
+            im = letterbox(img, self.img_size, self.model.stride, auto=self.model.pt)[0]
+            # cv2.imshow('im', im)
+            im = im.transpose((2, 0, 1))[::-1]  # HWC to CHW, BGR to RGB
+            im = np.ascontiguousarray(im)
 
-        im = torch.from_numpy(im).to(self.device)
-        im = im.float()
-        im /= 255
-        if len(im.shape) == 3:
-            im = im[None]  # expand for batch dim
+            im = torch.from_numpy(im).to(self.device)
+            im = im.float()
+            im /= 255
+            if len(im.shape) == 3:
+                im = im[None]  # expand for batch dim
 
         # 预测
         pred = self.model(im, augment=self.augment, visualize=self.visualize)
