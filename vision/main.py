@@ -594,6 +594,7 @@ last_key_modifiable = -1
 latest_vision_fps = 0.0
 latest_inference_ms = 0.0
 camera_frame_rate = RecentFrameRate(window_seconds=2.0)
+camera_frame_lock = threading.Lock()
 
 
 def set_camera_error(message):
@@ -608,15 +609,35 @@ def set_camera_error(message):
     report_runtime_status(camera_ready=False, camera_error=normalized)
 
 
-def publish_camera_frame(image):
-    """Publish one newly delivered frame and count it exactly once."""
+def _publish_camera_frame_locked(image):
+    """Publish a frame while the camera frame lock is already held."""
     global camera_image
-    if image is None:
-        return False
-    set_camera_error(None)
     camera_image = image
     camera_frame_rate.mark()
+
+
+def publish_camera_frame(image):
+    """Publish one newly delivered frame and count it exactly once."""
+    if image is None:
+        return False
+    with camera_frame_lock:
+        _publish_camera_frame_locked(image)
+    set_camera_error(None)
     return True
+
+
+def snapshot_camera_frame():
+    """Copy the latest frame while preventing SDK buffer reuse during the copy."""
+    with camera_frame_lock:
+        image = camera_image
+        return None if image is None else image.copy()
+
+
+def clear_camera_frame():
+    """Drop a borrowed SDK view before its backing camera buffer is released."""
+    global camera_image
+    with camera_frame_lock:
+        camera_image = None
 
 # 双倍易伤触发策略配置
 _dv_cfg = config['double_vulnerability']
@@ -1092,7 +1113,7 @@ def video_capture_get():
 
 
 def mindvision_camera_get():
-    global active_camera_intrinsics_id, camera_intrinsics_error, stop_requested
+    global active_camera_intrinsics_id, camera_intrinsics_error, stop_requested, camera_image
     from mindvision_camera import (
         MindVisionCamera,
         MindVisionNoCamera,
@@ -1109,8 +1130,10 @@ def mindvision_camera_get():
                 require_single=runtime_camera_intrinsics is not None,
             ) as camera:
                 undistorter = None
-                while not stop_requested:
-                    raw_frame = camera.get_frame(timeout_ms=1000)
+
+                def publish_sdk_view(raw_frame):
+                    nonlocal undistorter
+                    global active_camera_intrinsics_id
                     if runtime_camera_intrinsics is not None:
                         if undistorter is None:
                             undistorter = runtime_camera_intrinsics.bind(
@@ -1126,7 +1149,18 @@ def mindvision_camera_get():
                     else:
                         active_camera_intrinsics_id = ''
                         frame = raw_frame
-                    publish_camera_frame(frame)
+                    _publish_camera_frame_locked(frame)
+
+                try:
+                    while not stop_requested:
+                        camera.get_frame_with(
+                            publish_sdk_view,
+                            camera_frame_lock,
+                            timeout_ms=1000,
+                        )
+                        set_camera_error(None)
+                finally:
+                    clear_camera_frame()
         except MindVisionSDKUnavailable:
             raise
         except MindVisionNoCamera as error:
@@ -2058,7 +2092,7 @@ elif camera_mode == 'video':
     thread_camera.start()
 
 initial_camera_frame = wait_for_initial_camera_frame(
-    get_frame=lambda: camera_image,
+    get_frame=snapshot_camera_frame,
     get_error=lambda: camera_error,
     should_stop=lambda: stop_requested,
     report_status=report_runtime_status,
@@ -2106,7 +2140,7 @@ if camera_mode == 'mindvision' or active_map_binding:
         sys.exit(2)
 
 # 获取相机图像的画幅，限制点不超限
-img0 = initial_camera_frame.copy()
+img0 = initial_camera_frame
 img_y = img0.shape[0]
 img_x = img0.shape[1]
 print(img0.shape)
@@ -2333,10 +2367,13 @@ def present_tracked_frame(map_frame, camera_frame, information_frame, started_at
 last_runtime_status_update = 0.0
 while not stop_requested:
     frame_index += 1
+    img0 = snapshot_camera_frame()
+    if img0 is None:
+        time.sleep(0.001)
+        continue
     # 刷新裁判系统信息UI图像
     information_ui_show = information_ui.copy()
     map = map_backup.copy()
-    img0 = camera_image.copy()
     ts = time.time()
     if tracked_pipeline is not None:
         tracked_pipeline.set_blind_progress(guess_value_now)
@@ -2381,7 +2418,7 @@ while not stop_requested:
         )
         continue
     # 第一层神经网络识别
-    result0 = detector.predict(img0)
+    result0 = detector.predict(img0, annotate=False)
     roi_list = []
     roi_pos = []
     car_entries = []
@@ -2391,9 +2428,10 @@ while not stop_requested:
         if cls == 'car':
             left, top, w, h = xywh
             left, top, w, h = int(left), int(top), int(w), int(h)
-            cropped = camera_image[top:top + h, left:left + w]
+            cropped = img0[top:top + h, left:left + w]
             cropped_img = np.ascontiguousarray(cropped)
             car_entries.append((float(conf), cropped_img, (left, top, w, h)))
+    detector.draw_detections(img0, result0)
     if not multi_car_recognition and len(car_entries) > 1:
         car_entries.sort(key=lambda x: x[0], reverse=True)
         car_entries = car_entries[:1]

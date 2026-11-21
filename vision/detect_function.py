@@ -192,7 +192,7 @@ class YOLOv5Detector:
             return isinstance(batch_dimension, str) or batch_dimension in (None, -1)
         return False
 
-    def predict(self, img):
+    def predict(self, img, annotate=True):
         # 对图片进行处理
 
         im0_shape = img.shape
@@ -216,6 +216,7 @@ class YOLOv5Detector:
 
         # 用于存放结果
         detections = []
+        self._pending_annotations = []
 
         # 处理预测结果
         for i, det in enumerate(pred):
@@ -225,14 +226,19 @@ class YOLOv5Detector:
                 det[:, :4] = scale_boxes(im.shape[2:], det[:, :4], im0_shape).round()
                 # print(det)
                 for *xyxy, conf, cls in reversed(det):
+                    class_id = int(cls)
+                    if self.ui:
+                        self._pending_annotations.append(
+                            (class_id, tuple(float(value) for value in xyxy), float(conf))
+                        )
                     xywh = (xyxy2xywh(torch.tensor(xyxy).view(1, 4))).view(-1).tolist()
                     xywh = [round(x) for x in xywh]
                     xywh = [xywh[0] - xywh[2] // 2, xywh[1] - xywh[3] // 2, xywh[2], xywh[3]]
-                    if self.ui:
+                    if self.ui and annotate:
                         annotator = Annotator(np.ascontiguousarray(img), line_width=3, example=str(self.names))
                         # print(int(cls))
-                        label = f'{self.names[int(cls)]} {conf:.2f}'
-                        annotator.box_label(xyxy, label, color=self.colors[int(cls)])
+                        label = f'{self.names[class_id]} {conf:.2f}'
+                        annotator.box_label(xyxy, label, color=self.colors[class_id])
 
                     cls = self.names[int(cls)]
                     conf = float(conf)
@@ -250,6 +256,20 @@ class YOLOv5Detector:
         # LOGGER.info(f'({t3 - t2:.3f}s)')
 
         return detections
+
+    def draw_detections(self, img, detections):
+        """Draw returned detections after callers have copied any source ROIs."""
+        if not self.ui or not detections:
+            return
+
+        annotator = Annotator(np.ascontiguousarray(img), line_width=3, example=str(self.names))
+        for class_id, xyxy, conf in self._pending_annotations:
+            cls = self.names[class_id]
+            annotator.box_label(
+                xyxy,
+                f'{cls} {conf:.2f}',
+                color=self.colors[class_id],
+            )
 
     def predict_batch(self, images):
         """Run one model call for a list of equally sized logical images.

@@ -139,36 +139,58 @@ class MindVisionCamera:
                                    if resolution is not None else None)
         return metadata
 
-    def get_frame(self, timeout_ms=1000):
+    def _get_frame_view(self, raw_data, frame_head):
+        self._check_status(
+            self.sdk.CameraImageProcess(self.handle, raw_data, self.frame_buffer, frame_head),
+            "转换相机图像",
+        )
+        width = int(frame_head.iWidth)
+        height = int(frame_head.iHeight)
+        byte_count = int(frame_head.uBytes)
+        if width <= 0 or height <= 0 or byte_count <= 0:
+            raise MindVisionCameraError("相机 SDK 返回了无效的图像帧信息")
+
+        channels = 1 if self.is_mono else 3
+        required_bytes = width * height * channels
+        if byte_count < required_bytes:
+            raise MindVisionCameraError(
+                f"相机图像数据长度不足：收到 {byte_count}，至少需要 {required_bytes} 字节"
+            )
+
+        buffer_address = getattr(self.frame_buffer, "value", self.frame_buffer)
+        raw_view = (self.sdk.c_ubyte * byte_count).from_address(int(buffer_address))
+        image = np.frombuffer(raw_view, dtype=np.uint8, count=required_bytes)
+        if self.is_mono:
+            return cv2.cvtColor(image.reshape(height, width), cv2.COLOR_GRAY2BGR)
+        return image.reshape(height, width, 3)
+
+    def get_frame_with(self, consumer, frame_lock, timeout_ms=1000):
+        """Run a consumer on the reused SDK output buffer while it is locked.
+
+        The SDK wait happens before locking, so a slow frame interval cannot
+        block the vision loop from taking a snapshot of the previous frame.
+        The consumer must finish copying or publishing the view before return.
+        """
         if self.handle is None or self.frame_buffer is None:
             raise MindVisionCameraError("相机尚未初始化")
 
         raw_data, frame_head = self.sdk.CameraGetImageBuffer(self.handle, int(timeout_ms))
         try:
-            self._check_status(
-                self.sdk.CameraImageProcess(self.handle, raw_data, self.frame_buffer, frame_head),
-                "转换相机图像",
-            )
-            width = int(frame_head.iWidth)
-            height = int(frame_head.iHeight)
-            byte_count = int(frame_head.uBytes)
-            if width <= 0 or height <= 0 or byte_count <= 0:
-                raise MindVisionCameraError("相机 SDK 返回了无效的图像帧信息")
+            with frame_lock:
+                image = self._get_frame_view(raw_data, frame_head)
+                return consumer(image)
+        finally:
+            self.sdk.CameraReleaseImageBuffer(self.handle, raw_data)
 
-            channels = 1 if self.is_mono else 3
-            required_bytes = width * height * channels
-            if byte_count < required_bytes:
-                raise MindVisionCameraError(
-                    f"相机图像数据长度不足：收到 {byte_count}，至少需要 {required_bytes} 字节"
-                )
+    def get_frame(self, timeout_ms=1000):
+        """Return a detached BGR frame safe to retain across later captures."""
+        if self.handle is None or self.frame_buffer is None:
+            raise MindVisionCameraError("相机尚未初始化")
 
-            buffer_address = getattr(self.frame_buffer, "value", self.frame_buffer)
-            raw_view = (self.sdk.c_ubyte * byte_count).from_address(int(buffer_address))
-            image = np.frombuffer(raw_view, dtype=np.uint8, count=required_bytes)
-            if self.is_mono:
-                image = image.reshape(height, width)
-                return cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
-            return image.reshape(height, width, 3).copy()
+        raw_data, frame_head = self.sdk.CameraGetImageBuffer(self.handle, int(timeout_ms))
+        try:
+            image = self._get_frame_view(raw_data, frame_head)
+            return image if self.is_mono else image.copy()
         finally:
             self.sdk.CameraReleaseImageBuffer(self.handle, raw_data)
 

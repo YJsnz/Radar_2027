@@ -271,7 +271,13 @@ def export_engine(model, im, file, half, dynamic, simplify, workspace=4, verbose
     # config.max_workspace_size = workspace * 1 << 30
     config.set_memory_pool_limit(trt.MemoryPoolType.WORKSPACE, workspace << 30)  # fix TRT 8.4 deprecation notice
 
-    flag = (1 << int(trt.NetworkDefinitionCreationFlag.EXPLICIT_BATCH))
+    flag = 0
+    if hasattr(trt.NetworkDefinitionCreationFlag, 'EXPLICIT_BATCH'):
+        flag = 1 << int(trt.NetworkDefinitionCreationFlag.EXPLICIT_BATCH)
+    elif hasattr(trt.NetworkDefinitionCreationFlag, 'STRONGLY_TYPED'):
+        # TensorRT 11 removed EXPLICIT_BATCH and precision builder flags;
+        # the ONNX tensor dtypes carry precision in a strongly typed network.
+        flag = 1 << int(trt.NetworkDefinitionCreationFlag.STRONGLY_TYPED)
     network = builder.create_network(flag)
     parser = trt.OnnxParser(network, logger)
     if not parser.parse_from_file(str(onnx)):
@@ -292,9 +298,14 @@ def export_engine(model, im, file, half, dynamic, simplify, workspace=4, verbose
             profile.set_shape(inp.name, (1, *im.shape[1:]), (max(1, im.shape[0] // 2), *im.shape[1:]), im.shape)
         config.add_optimization_profile(profile)
 
-    LOGGER.info(f'{prefix} building FP{16 if builder.platform_has_fast_fp16 and half else 32} engine as {f}')
-    if builder.platform_has_fast_fp16 and half:
-        config.set_flag(trt.BuilderFlag.FP16)
+    fp16_flag = getattr(trt.BuilderFlag, 'FP16', None)
+    fp16_supported = getattr(builder, 'platform_has_fast_fp16', None)
+    if fp16_supported is None:
+        fp16_supported = hasattr(trt.NetworkDefinitionCreationFlag, 'STRONGLY_TYPED')
+    use_fp16 = bool(half and fp16_supported)
+    LOGGER.info(f'{prefix} building FP{16 if use_fp16 else 32} engine as {f}')
+    if use_fp16 and fp16_flag is not None:
+        config.set_flag(fp16_flag)
     with open(f, 'wb') as t:
         if hasattr(builder, 'build_serialized_network'):
             engine = builder.build_serialized_network(network, config)
