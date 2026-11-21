@@ -1,0 +1,20 @@
+# 仅用于 CAD 合成图的软件链路检查；坐标是 CAD XYZ 毫米，不是实机安装测量值。
+schema: ysu.radar.cad_synthetic_camera.v1
+profile: rmuc2027-cad-synthetic-camera-demo1
+synthetic_only: true
+image_size_px: [1280, 1024]
+display_gamma: 0.72  # 仅用于让离线预览更易辨认，不模拟相机响应曲线。
+
+# 选择能够覆盖整张场地图的虚拟视点，便于检查标定点、坐标方向和镜头去畸变。
+# 相机视线方向和高度都不是比赛相机的默认事实。
+sides:
+  B:
+    camera_position_cad_mm: [-22000, 1624, 6000]
+    target_cad_mm: [0, 1624, -1641]
+    view_up_cad: [0, 0, 1]
+    clipping_range_m: [0.1, 100.0]
+  R:
+    camera_position_cad_mm: [22000, 1624, 6000]
+    target_cad_mm: [0, 1624, -1641]
+    view_up_cad: [0, 0, 1]
+    clipping_range_m: [0.1, 100.0]

@@ -32,6 +32,24 @@ vision/.venv/bin/python -m tool.check_2027_map --side R --output /tmp/map2027-re
 
 2026-11-21 已生成红、蓝两侧离线报告，检查档案哈希、图像尺寸、候选点、区域标签和各侧坐标换算；没有可用于真实残差核验的 2027 矩阵，也未做现场坐标精度验收。
 
+## 2027 CAD 合成投影与软件验证
+
+从仓库根目录运行：
+
+```bash
+vision/.venv/bin/python tool/cad_synthetic_projection.py
+```
+
+默认同时生成红、蓝两侧虚拟视角；可用 `--side B` 或 `--side R` 单独运行。工具从 `docs/UTF-8__RMUC2027_V1.0.0.stp` 开始，校验源文件 SHA-256 和网格缓存 `geometry.json` 的来源绑定，再使用由该 STEP 转出的 `field.glb` 网格缓存渲染。场地几何、部件颜色都取自 STEP；不再叠加手册渲染图或其他地胶贴图。预览关闭方向光照，并对暗部做显示抬升，避免深色材质和黑背景融在一起；这些显示处理不修改 STEP，也不模拟真实相机响应。
+
+工具读取 `vision/intrinsic_runtime.yaml` 当前指向的 K/D 和红蓝两侧 2027 候选点，生成畸变图、共享去畸变链路输出图、两层单应映射图及 `report.json`，检查资产绑定、畸变点反算、生产 `BoundCameraIntrinsics.apply()` remap、CAD 到红蓝地图坐标转换，以及 `findHomography` / `perspectiveTransform` 和留一点残差计算。输出位于被 Git 忽略的 `tool/data/cad_synthetic_projection/`。
+
+STEP 中的深色地胶保留为深灰；视野外背景改为中性浅灰。图中深色区域来自 STEP 自身 CAD 材质，不是投影阴影；关闭光照和抬升暗部后，轮廓、白色标线与标定点更容易辨认。
+
+虚拟位姿由 [cad_synthetic_camera_2027.yaml](cad_synthetic_camera_2027.yaml) 指定，并强制 `synthetic_only: true`。它不是相机实际安装位置；当前 K/D 仍是待独立几何核验的候选。报告中的合成留一点残差只用于看软件与两层模型的行为，不能当成现场误差或比赛矩阵；生成的合成位姿和单应矩阵不得复制到运行配置。
+
+验证（2026-11-21）：红、蓝各 12 个 CAD 点全部投影在图像内；CAD→地图公式最大偏差小于 0.001 px；OpenCV 畸变点反算和生产 remap 均通过。去畸变误差及各层留一点残差写入报告；较大的 L2 数值属于虚拟机位和候选点非共面条件下的模型诊断，不能解释为现场精度。图像由核验过的 STEP 源及其颜色缓存生成，真实相机/场地验证仍未完成。
+
 ## 迈德威视内参标定
 
 运行 `./tool/start_intrinsic_calibration.sh`。所有采集/棋盘参数在 [intrinsic_calibration.yaml](intrinsic_calibration.yaml) 填写，棋盘格行列数和实测方格边长默认留空；标定报告导出后，比赛与地图标定的统一去畸变配置见 [内参运行时接入说明](../docs/2027-adaptation/intrinsic_runtime_integration.md)，工具输出与边界见 [内参标定说明](INTRINSIC_CALIBRATION.md)。
