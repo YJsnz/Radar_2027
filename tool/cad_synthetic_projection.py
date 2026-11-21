@@ -62,22 +62,6 @@ def pose_to_cv(camera_position, target, up_reference):
     return rotation, rotation_vector, translation
 
 
-def make_projection_matrix(vtk, camera_matrix, width, height, near, far):
-    fx, fy = camera_matrix[0, 0], camera_matrix[1, 1]
-    cx, cy = camera_matrix[0, 2], camera_matrix[1, 2]
-    values = np.array([
-        [2 * fx / width, 0, 1 - 2 * cx / width, 0],
-        [0, 2 * fy / height, 2 * cy / height - 1, 0],
-        [0, 0, -(far + near) / (far - near), -2 * far * near / (far - near)],
-        [0, 0, -1, 0],
-    ], dtype=np.float64)
-    matrix = vtk.vtkMatrix4x4()
-    for row in range(4):
-        for column in range(4):
-            matrix.SetElement(row, column, float(values[row, column]))
-    return matrix
-
-
 def load_runtime_intrinsics(path):
     sys.path.insert(0, str(ROOT / "vision"))
     from camera_intrinsics import RuntimeCameraIntrinsics
@@ -170,7 +154,7 @@ def validate_assets(cad_dir, display_dir, points_dir, step, mesh_metadata, glb):
     }
 
 
-def render_ideal_cad(vtk, glb, camera_matrix, image_size, pose, display_gamma=0.72):
+def render_ideal_cad(vtk, glb, camera_matrix, image_size, pose, cad_points, display_gamma=0.72):
     from vtk.util.numpy_support import vtk_to_numpy
 
     width, height = image_size
@@ -196,15 +180,24 @@ def render_ideal_cad(vtk, glb, camera_matrix, image_size, pose, display_gamma=0.
     camera.SetFocalPoint(*cad_point_to_gltf(pose["target_cad_mm"]))
     up = pose["view_up_cad"]
     camera.SetViewUp(float(up[0]), float(up[2]), float(-up[1]))
+    camera.SetParallelProjection(False)
+    camera.SetUseExplicitProjectionTransformMatrix(False)
+    camera.SetUseHorizontalViewAngle(False)
+    camera.SetViewAngle(float(np.degrees(2.0 * np.arctan(height / (2.0 * camera_matrix[1, 1])))))
+    camera.SetWindowCenter(
+        float(1.0 - 2.0 * camera_matrix[0, 2] / width),
+        float(2.0 * camera_matrix[1, 2] / height - 1.0),
+    )
     near, far = pose["clipping_range_m"]
     camera.SetClippingRange(float(near), float(far))
-    camera.SetUseExplicitProjectionTransformMatrix(True)
-    camera.SetExplicitProjectionTransformMatrix(
-        make_projection_matrix(vtk, camera_matrix, width, height, float(near), float(far)))
-    camera.SetUseExplicitAspectRatio(True)
-    camera.SetExplicitAspectRatio(width / height)
     renderer.SetActiveCamera(camera)
     window.Render()
+    rendered_points = []
+    for point in cad_points:
+        renderer.SetWorldPoint(*cad_point_to_gltf(point), 1.0)
+        renderer.WorldToDisplay()
+        display_x, display_y, _ = renderer.GetDisplayPoint()
+        rendered_points.append([display_x, height - display_y])
     capture = vtk.vtkWindowToImageFilter()
     capture.SetInput(window)
     capture.SetInputBufferTypeToRGB()
@@ -218,7 +211,7 @@ def render_ideal_cad(vtk, glb, camera_matrix, image_size, pose, display_gamma=0.
         raise ValueError("预览 display_gamma 应在 0.4～1.0")
     normalized = np.power(np.arange(256, dtype=np.float32) / 255.0, display_gamma)
     lut = np.rint((0.12 + 0.88 * normalized) * 255).astype(np.uint8)
-    return lut[image], {
+    return lut[image], np.asarray(rendered_points, dtype=np.float64), {
         "source": "STEP-derived CAD assembly materials and geometry",
         "lighting": "disabled to avoid directional dark faces",
         "background_rgb": [0.60, 0.61, 0.63],
@@ -341,14 +334,19 @@ def run(args):
         if position.shape != (3,) or target.shape != (3,) or up.shape != (3,):
             raise ValueError(f"{side} 侧虚拟相机位姿必须是 CAD XYZ 三维向量")
         rotation, rotation_vector, translation = pose_to_cv(position, target, up)
-        ideal_rgb, render_info = render_ideal_cad(
-            vtk, glb, camera_matrix, [width, height], pose,
+        object_points, ideal_points, distorted_points = project_cad_points(
+            points["point_details"], camera_matrix, distortion, rotation_vector, translation)
+        ideal_rgb, rendered_points, render_info = render_ideal_cad(
+            vtk, glb, camera_matrix, [width, height], pose, object_points,
             float(pose_config.get("display_gamma", 0.72)))
+        render_projection_error = np.linalg.norm(rendered_points - ideal_points, axis=1)
+        if float(render_projection_error.max()) > 5.0:
+            raise ValueError(
+                f"{side} 侧 VTK 渲染点与 OpenCV K 投影不一致："
+                f"{render_projection_error.max():.2f}px > 5px")
         raw_rgb, ideal_to_distorted_map = synthesize_distortion(ideal_rgb, camera_matrix, distortion)
         raw_bgr = cv2.cvtColor(raw_rgb, cv2.COLOR_RGB2BGR)
 
-        object_points, ideal_points, distorted_points = project_cad_points(
-            points["point_details"], camera_matrix, distortion, rotation_vector, translation)
         undistorted_points = cv2.undistortPoints(
             distorted_points.reshape(-1, 1, 2), camera_matrix, distortion, P=camera_matrix).reshape(-1, 2)
         point_roundtrip = np.linalg.norm(undistorted_points - ideal_points, axis=1)
@@ -430,6 +428,11 @@ def run(args):
             "point_ids": [item["id"] for item in points["point_details"]],
             "cad_to_map_formula_max_error_px": float(coordinate_errors.max()),
             "distorted_to_ideal_point_roundtrip_max_px": float(point_roundtrip.max()),
+            "vtk_render_projection_error_px": {
+                "mean": float(render_projection_error.mean()),
+                "p95": float(np.percentile(render_projection_error, 95)),
+                "max": float(render_projection_error.max()),
+            },
             "software_remap_image_error_valid_pixels": {
                 "count": int(valid.sum()), "mean_gray_abs": float(image_error.mean()),
                 "p95_gray_abs": float(np.percentile(image_error, 95)),
@@ -463,6 +466,7 @@ def run(args):
             "red_blue_cad_coordinate_conversion": "passed",
             "opencv_distortion_projection_roundtrip": "passed",
             "production_intrinsics_remap": "passed",
+            "vtk_render_projection_alignment": "passed",
             "synthetic_homography_fit_and_map_application": "passed",
         },
         "physical_validation": {
@@ -486,6 +490,9 @@ def run(args):
     print(f"CAD 合成投影软件检查完成：{output_dir}")
     print("物理验证仍未完成；合成相机位姿/矩阵不可用于比赛配置。")
     for side, side_report in reports.items():
+        render_error = side_report["vtk_render_projection_error_px"]
+        print(f"{side} VTK/CV 渲染点投影差：mean={render_error['mean']:.2f}px "
+              f"P95={render_error['p95']:.2f}px max={render_error['max']:.2f}px")
         for layer in side_report["homography_layers"]:
             loo = layer["leave_one_out_residual_px"]
             print(f"{side} L{layer['layer']} 留一点地图残差：mean={loo['mean']:.2f}px "
