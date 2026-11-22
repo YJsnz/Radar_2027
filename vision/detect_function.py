@@ -389,26 +389,14 @@ class YOLOv5Detector:
             if len(det):
 
                 det[:, :4] = scale_boxes(im.shape[2:], det[:, :4], im0_shape).round()
-                # print(det)
-                for *xyxy, conf, cls in reversed(det):
-                    class_id = int(cls)
-                    if self.ui:
-                        self._pending_annotations.append(
-                            (class_id, tuple(float(value) for value in xyxy), float(conf))
-                        )
-                    xywh = (xyxy2xywh(torch.tensor(xyxy).view(1, 4))).view(-1).tolist()
-                    xywh = [round(x) for x in xywh]
-                    xywh = [xywh[0] - xywh[2] // 2, xywh[1] - xywh[3] // 2, xywh[2], xywh[3]]
-                    if self.ui and annotate and image is not None:
-                        annotator = Annotator(np.ascontiguousarray(image), line_width=3, example=str(self.names))
-                        # print(int(cls))
+                decoded, annotations = self._decode_detection_rows(det, include_annotations=self.ui)
+                detections.extend(decoded)
+                self._pending_annotations.extend(annotations)
+                if self.ui and annotate and image is not None:
+                    annotator = Annotator(np.ascontiguousarray(image), line_width=3, example=str(self.names))
+                    for class_id, xyxy, conf in annotations:
                         label = f'{self.names[class_id]} {conf:.2f}'
                         annotator.box_label(xyxy, label, color=self.colors[class_id])
-
-                    cls = self.names[int(cls)]
-                    conf = float(conf)
-                    line = (cls, xywh, conf)
-                    detections.append(line)
         # if self.save_data:
         #     if time.time() - self.save_time >= 1:
         #         self.save_time = time.time()
@@ -421,6 +409,23 @@ class YOLOv5Detector:
         # LOGGER.info(f'({t3 - t2:.3f}s)')
 
         return detections
+
+    def _decode_detection_rows(self, det, include_annotations=False):
+        """Copy all NMS rows to host once, then format detections on CPU."""
+        detections = []
+        annotations = []
+        for row in reversed(det.detach().cpu().tolist()):
+            xyxy = row[:4]
+            conf = row[4]
+            class_id = int(row[5])
+            if include_annotations:
+                annotations.append((class_id, tuple(xyxy), conf))
+
+            xywh = xyxy2xywh(torch.tensor(xyxy).view(1, 4)).view(-1).tolist()
+            xywh = [round(value) for value in xywh]
+            xywh = [xywh[0] - xywh[2] // 2, xywh[1] - xywh[3] // 2, xywh[2], xywh[3]]
+            detections.append((self.names[class_id], xywh, float(conf)))
+        return detections, annotations
 
     def draw_detections(self, img, detections):
         """Draw returned detections after callers have copied any source ROIs."""
@@ -489,20 +494,12 @@ class YOLOv5Detector:
 
         grouped = []
         for original, detections_tensor in zip(originals, predictions):
-            detections = []
             if len(detections_tensor):
                 detections_tensor[:, :4] = scale_boxes(
                     tensor.shape[2:], detections_tensor[:, :4], original.shape
                 ).round()
-                for *xyxy, conf, cls in reversed(detections_tensor):
-                    xywh = xyxy2xywh(torch.tensor(xyxy).view(1, 4)).view(-1).tolist()
-                    xywh = [round(value) for value in xywh]
-                    xywh = [
-                        xywh[0] - xywh[2] // 2,
-                        xywh[1] - xywh[3] // 2,
-                        xywh[2],
-                        xywh[3],
-                    ]
-                    detections.append((self.names[int(cls)], xywh, float(conf)))
+                detections, _ = self._decode_detection_rows(detections_tensor)
+            else:
+                detections = []
             grouped.append(detections)
         return grouped
