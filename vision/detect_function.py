@@ -34,6 +34,7 @@ from utils.plots import Annotator
 from models.common import DetectMultiBackend, get_tensorrt_logger
 from utils.augmentations import letterbox
 from cvcuda_preprocess import CVCudaPreprocessor
+from cuda_kernel_preprocess import CudaKernelPreprocessor
 
 
 def _resolve_tensorrt_engine(weights_path, device):
@@ -167,11 +168,16 @@ class YOLOv5Detector:
         stride, self.names, pt, jit, onnx, engine = self.model.stride, self.model.names, self.model.pt, self.model.jit, self.model.onnx, self.model.engine
         self.img_size = check_img_size(img_size, s=stride)
         self.preprocessing_backend = str(preprocess_backend).strip().lower()
-        if self.preprocessing_backend not in ('opencv', 'cvcuda'):
-            raise ValueError("preprocess_backend 仅支持 opencv 或 cvcuda")
+        if self.preprocessing_backend not in ('opencv', 'cvcuda', 'cuda_kernel'):
+            raise ValueError("preprocess_backend 仅支持 opencv、cvcuda 或 cuda_kernel")
         self.cvcuda_preprocessor = (
             CVCudaPreprocessor(self.device)
             if self.preprocessing_backend == 'cvcuda'
+            else None
+        )
+        self.cuda_kernel_preprocessor = (
+            CudaKernelPreprocessor(self.device)
+            if self.preprocessing_backend == 'cuda_kernel'
             else None
         )
         self._gpu_rgb_channel_indices = (
@@ -252,7 +258,8 @@ class YOLOv5Detector:
         current_stream = torch.cuda.current_stream(self.device)
         self._cuda_graph_stream.wait_stream(current_stream)
         with torch.cuda.stream(self._cuda_graph_stream):
-            self._cuda_graph_input.copy_(im)
+            if self._cuda_graph_input.data_ptr() != im.data_ptr():
+                self._cuda_graph_input.copy_(im)
             self._cuda_graph.replay()
         current_stream.wait_stream(self._cuda_graph_stream)
         return self._cuda_graph_outputs
@@ -304,25 +311,56 @@ class YOLOv5Detector:
         return self._predict_tensor(im, im0_shape, image=img, annotate=annotate)
 
     def predict_packed_rois(self, image, roi_positions, canvas_size, padding=10, include_display=False):
-        """Run legacy armor canvases using GPU crop, packing, and preprocessing."""
-        if self.cvcuda_preprocessor is None:
-            raise RuntimeError("predict_packed_rois 需要 preprocess_backend=cvcuda")
+        """Run legacy armor canvases with the selected fused GPU ROI path."""
+        if self.cvcuda_preprocessor is None and self.cuda_kernel_preprocessor is None:
+            raise RuntimeError("predict_packed_rois 需要 cvcuda 或 cuda_kernel 预处理")
 
         canvas_height, canvas_width = int(canvas_size[1]), int(canvas_size[0])
-        outputs = []
-        for canvas, rois, display in self.cvcuda_preprocessor.pack_rois(
+        if self.cvcuda_preprocessor is not None:
+            packed = self.cvcuda_preprocessor.pack_rois(
+                image,
+                roi_positions,
+                canvas_size,
+                padding=padding,
+                include_display=include_display,
+            )
+            outputs = []
+            for canvas, rois, display in packed:
+                im = self.cvcuda_preprocessor.prepare_chw(
+                    canvas,
+                    self.img_size,
+                    stride=self.model.stride,
+                    auto=self.model.pt,
+                )
+                detections = self._predict_tensor(
+                    im,
+                    (canvas_height, canvas_width, 3),
+                    image=None,
+                    annotate=False,
+                )
+                if display is not None:
+                    self.draw_detections(display, detections)
+                outputs.append((detections, rois, display))
+            return outputs
+
+        output_buffer = (
+            self._cuda_graph_input
+            if self._cuda_graph is not None and self._cuda_graph_input.dtype == torch.float32
+            else None
+        )
+        packed = self.cuda_kernel_preprocessor.pack_rois(
             image,
             roi_positions,
             canvas_size,
+            self.img_size,
+            stride=self.model.stride,
+            auto=self.model.pt,
             padding=padding,
             include_display=include_display,
-        ):
-            im = self.cvcuda_preprocessor.prepare_chw(
-                canvas,
-                self.img_size,
-                stride=self.model.stride,
-                auto=self.model.pt,
-            )
+            output_buffer=output_buffer,
+        )
+        outputs = []
+        for im, rois, display in packed:
             detections = self._predict_tensor(
                 im,
                 (canvas_height, canvas_width, 3),
@@ -406,6 +444,8 @@ class YOLOv5Detector:
         dynamic ONNX backends are supported. Static TensorRT callers should use
         the normalized-tile fallback instead.
         """
+        if self.cuda_kernel_preprocessor is not None:
+            raise RuntimeError("cuda_kernel 当前只支持 legacy 装甲板 ROI 拼接路径")
         images = list(images)
         if not images:
             return []

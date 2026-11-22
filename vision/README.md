@@ -104,7 +104,9 @@ source .venv/bin/activate
 pip install -r requirements-acceleration.txt
 ```
 
-安装后，将 `config.yaml` 中的 `inference.preprocess_backend` 设为 `cvcuda` 启用；默认 `opencv` 保留为兼容路径。CV-CUDA 的像素插值会造成轻微置信度变化，切换前应使用带标注的比赛录像复核类别、召回和定位误差。性能数据与验收限制见 [视觉推理性能基线](../docs/2027-adaptation/vision_inference_baseline_20261121.md)。
+将 `config.yaml` 中的 `inference.preprocess_backend` 设为 `cvcuda` 可启用 CV-CUDA；默认 `opencv` 保留为兼容路径。另有可选 `cuda_kernel` 后端，使用 PyTorch 环境中的 Triton JIT 编译融合 CUDA 核函数，当前只支持 `legacy` 装甲板 ROI 拼接路径；它将 ROI 画布和预处理直接写入 TensorRT 输入，单画布 CUDA Graph 路径可省去输入复制。车辆整帧和 `hkust_tracker` 的分块路径仍使用 OpenCV；在 `hkust_tracker` 下选择该后端会明确报错。
+
+`cuda_kernel` 不需要 CV-CUDA wheel，但需要与 CUDA 版 PyTorch 兼容的 Triton。两种 GPU 预处理后端仍需用带标注的比赛录像复核类别、召回和定位误差，不能只按静态图速度决定默认值。完整性能数据和验收限制见 [视觉推理性能基线](../docs/2027-adaptation/vision_inference_baseline_20261121.md)。
 
 ### 4.3 迈德威视 MV-SUA133GC-T
 

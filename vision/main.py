@@ -248,8 +248,10 @@ armor_canvas_size = tuple(int(value) for value in inference_cfg.get('armor_canva
 armor_conf_threshold = min(max(float(inference_cfg.get('armor_conf_threshold', 0.4)), 0.0), 1.0)
 cuda_graph_enabled = bool(inference_cfg.get('cuda_graph', False))
 preprocess_backend = str(inference_cfg.get('preprocess_backend', 'opencv')).strip().lower()
-if preprocess_backend not in ('opencv', 'cvcuda'):
-    raise ValueError('inference.preprocess_backend 仅支持 opencv 或 cvcuda')
+if preprocess_backend not in ('opencv', 'cvcuda', 'cuda_kernel'):
+    raise ValueError('inference.preprocess_backend 仅支持 opencv、cvcuda 或 cuda_kernel')
+if preprocess_backend == 'cuda_kernel' and algorithm_mode != 'legacy':
+    raise ValueError('cuda_kernel 当前只支持 legacy 装甲板 ROI 拼接路径')
 vehicle_tracker_cfg = config.get('algorithm', {}).get('vehicle_tracker', {})
 vehicle_low_confidence = min(
     max(float(vehicle_tracker_cfg.get('low_confidence', 0.10)), 0.0),
@@ -2431,14 +2433,14 @@ while not stop_requested:
     roi_pos = []
     car_entries = []
     confirmed_armor_candidates = []
-    use_cvcuda_roi_pack = detector_next.preprocessing_backend == 'cvcuda'
+    use_gpu_roi_pack = detector_next.preprocessing_backend in ('cvcuda', 'cuda_kernel')
     for detection in result0:
         cls, xywh, conf = detection
         if cls == 'car':
             left, top, w, h = xywh
             left, top, w, h = int(left), int(top), int(w), int(h)
             cropped = img0[top:top + h, left:left + w]
-            cropped_img = None if use_cvcuda_roi_pack else np.ascontiguousarray(cropped)
+            cropped_img = None if use_gpu_roi_pack else np.ascontiguousarray(cropped)
             car_entries.append((float(conf), cropped_img, (left, top, w, h)))
     if not multi_car_recognition and len(car_entries) > 1:
         car_entries.sort(key=lambda x: x[0], reverse=True)
@@ -2488,7 +2490,7 @@ while not stop_requested:
 
     if roi_pos:
         canvas_batches = []
-        if use_cvcuda_roi_pack:
+        if use_gpu_roi_pack:
             packed = detector_next.predict_packed_rois(
                 img0,
                 roi_pos,
