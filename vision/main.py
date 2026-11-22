@@ -459,24 +459,32 @@ def _same_car_box(car_box, cached_box):
 
 
 def project_image_point_to_map(point_x, point_y):
-    point_x = min(max(point_x, 0), img_x)
-    point_y = min(max(point_y, 0), img_y)
+    """Project an image anchor without converting out-of-map results to edge points."""
+    if (not np.isfinite(point_x) or not np.isfinite(point_y)
+            or point_x < 0 or point_x >= img_x
+            or point_y < 0 or point_y >= img_y):
+        return None
+
     camera_point = np.array([[[point_x, point_y]]], dtype=np.float32)
-    mapped_point = cv2.perspectiveTransform(camera_point.reshape(1, 1, 2), M_ground)
-    x_c = max(int(mapped_point[0][0][0]), 0)
-    y_c = max(int(mapped_point[0][0][1]), 0)
-    x_c = min(x_c, width)
-    y_c = min(y_c, height)
+    map_height, map_width = mask_image.shape[:2]
+
+    def project_in_bounds(matrix):
+        mapped = cv2.perspectiveTransform(camera_point, matrix)[0, 0]
+        if (not np.isfinite(mapped).all()
+                or mapped[0] < 0 or mapped[0] >= map_width
+                or mapped[1] < 0 or mapped[1] >= map_height):
+            return None
+        return int(mapped[0]), int(mapped[1])
+
+    ground_point = project_in_bounds(M_ground)
+    if ground_point is None:
+        return None
+    x_c, y_c = ground_point
     color = mask_image[y_c, x_c]
     if color[0] == color[1] == color[2] == 0:
         return x_c, y_c
 
-    mapped_point = cv2.perspectiveTransform(camera_point.reshape(1, 1, 2), M_height_r)
-    x_c = max(int(mapped_point[0][0][0]), 0)
-    y_c = max(int(mapped_point[0][0][1]), 0)
-    x_c = min(x_c, width)
-    y_c = min(y_c, height)
-    return x_c, y_c
+    return project_in_bounds(M_height_r)
 
 
 def convert_projected_map_point(xy):
@@ -2708,34 +2716,14 @@ while not stop_requested:
             else:
                 point_x = left + projection_car_x_ratio * car_w
                 point_y = top + projection_car_y_ratio * car_h
-            point_x = min(max(point_x, 0), img_x)
-            point_y = min(max(point_y, 0), img_y)
-            cv2.circle(img0, (int(point_x), int(point_y)), 6, (0, 255, 255), -1)
-            # 原图中的车体落点/装甲板锚点作为待仿射变化的点
-            camera_point = np.array([[[point_x, point_y]]], dtype=np.float32)
-            # 先套用地面层仿射变化矩阵
-            mapped_point = cv2.perspectiveTransform(camera_point.reshape(1, 1, 2), M_ground)
-            x_c = max(int(mapped_point[0][0][0]), 0)
-            y_c = max(int(mapped_point[0][0][1]), 0)
-            x_c = min(x_c, width)
-            y_c = min(y_c, height)
-            color = mask_image[y_c, x_c]  # 通过掩码图像，获取地面层的颜色：黑（0，0，0）
-            if color[0] == color[1] == color[2] == 0:
-                X_M = x_c
-                Y_M = y_c
-                # Z_M = 0
-            else:
-                # 不满足则继续套用R型高地层仿射变换矩阵
-                mapped_point = cv2.perspectiveTransform(camera_point.reshape(1, 1, 2), M_height_r)
-                x_c = max(int(mapped_point[0][0][0]), 0)
-                y_c = max(int(mapped_point[0][0][1]), 0)
-                x_c = min(x_c, width)
-                y_c = min(y_c, height)
-                color = mask_image[y_c, x_c]  # 通过掩码图像，获取R型高地层的颜色：绿（0，255，0）
-                X_M = x_c
-                Y_M = y_c
-                # Z_M = 400
+            projected_point = project_image_point_to_map(point_x, point_y)
             recognized_names.add(best_cls)
+            if projected_point is None:
+                cv2.putText(img0, 'map projection invalid', (int(x0), int(y0 + h + 22)),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 255), 2)
+                continue
+            X_M, Y_M = projected_point
+            cv2.circle(img0, (int(point_x), int(point_y)), 6, (0, 255, 255), -1)
             measured_names.add(best_cls)
             add_position_measurement(best_cls, X_M, Y_M, (left, top, car_w, car_h))
 
@@ -2749,9 +2737,11 @@ while not stop_requested:
         if temporary_death_update_position:
             point_x = left + projection_car_x_ratio * car_w
             point_y = top + projection_car_y_ratio * car_h
-            X_M, Y_M = project_image_point_to_map(point_x, point_y)
-            add_position_measurement(held_name, X_M, Y_M, car_box, temporary_dead=True)
+            projected_point = project_image_point_to_map(point_x, point_y)
             recognized_names.add(held_name)
+            if projected_point is not None:
+                X_M, Y_M = projected_point
+                add_position_measurement(held_name, X_M, Y_M, car_box, temporary_dead=True)
             cv2.circle(img0, (int(point_x), int(point_y)), 6, (255, 255, 0), -1)
         cv2.rectangle(img0, (int(left), int(top)), (int(left + car_w), int(top + car_h)), (255, 255, 0), 2)
         cv2.putText(img0, f'{held_name} temp dead hold', (int(left), int(top) - 8),
