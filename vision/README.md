@@ -95,7 +95,20 @@ pip install -r requirements.txt
 
 启动脚本会优先用项目内的 `.venv/bin/python`，找不到才回落系统 `python3`。建议就用 `.venv`。
 
-### 4.2 迈德威视 MV-SUA133GC-T
+### 4.2 可选 GPU 预处理
+
+固定尺寸 TensorRT 引擎可通过 `inference.cuda_graph: true` 启用 CUDA Graph；不支持的动态引擎会自动回退普通推理。CV-CUDA 是可选依赖，用于把车辆 ROI 裁切、装甲板画布拼接和预处理放到 GPU。当前加速依赖文件固定为已验证的 CUDA 13 wheel；CUDA 12 环境应将依赖替换为对应的 `cvcuda-cu12` wheel，再执行：
+
+```bash
+source .venv/bin/activate
+pip install -r requirements-acceleration.txt
+```
+
+将 `config.yaml` 中的 `inference.preprocess_backend` 设为 `cvcuda` 可启用 CV-CUDA；默认 `opencv` 保留为兼容路径。另有可选 `cuda_kernel` 后端，使用 PyTorch 环境中的 Triton JIT 编译融合 CUDA 核函数，当前只支持 `legacy` 装甲板 ROI 拼接路径；它将 ROI 画布和预处理直接写入 TensorRT 输入，单画布 CUDA Graph 路径可省去输入复制。车辆整帧和 `hkust_tracker` 的分块路径仍使用 OpenCV；在 `hkust_tracker` 下选择该后端会明确报错。
+
+`cuda_kernel` 不需要 CV-CUDA wheel，但需要与 CUDA 版 PyTorch 兼容的 Triton。两种 GPU 预处理后端仍需用带标注的比赛录像复核类别、召回和定位误差，不能只按静态图速度决定默认值。完整性能数据和验收限制见 [视觉推理性能基线](../docs/2027-adaptation/vision_inference_baseline_20261121.md)。
+
+### 4.3 迈德威视 MV-SUA133GC-T
 
 从[迈德威视软件下载页](https://www.mindvision.com.cn/archives/category/software/sdk-installation-package)获取 Linux SDK，并从[Python 开发例程页](https://www.mindvision.com.cn/archives/category/software/demo-development-routine)获取 Linux Python 开发包。厂商下载需要注册账号。将 SDK 解压到本机目录后，通过 `MINDVISION_SDK_ROOT` 指向该目录启动，脚本会将其中的 `mvsdk.py` 和 MindVision `.so` 目录加入比赛启动器环境：
 
@@ -117,7 +130,7 @@ sudo udevadm control --reload-rules && sudo udevadm trigger
 
 首次切换后必须重新运行标定。程序会校验标定记录中的相机模式和实际帧尺寸，缺少新来源信息或分辨率不一致时停止比赛启动并提示重标；改变相机 ROI/分辨率后也要重新标定。
 
-### 4.3 海康 MVS SDK
+### 4.4 海康 MVS SDK
 
 从海康官网下载 Linux 版 MVS 安装。启动脚本会在 `/opt/MVS/lib`、`/opt/MVS`、`/usr/local/MVS/lib` 三个常见位置自动探测 `libMvCameraControl.so` 并设置 `MVCAM_COMMON_RUNENV` 与 `LD_LIBRARY_PATH` — 桌面自启动不会读交互式 shell，所以这一步必须由脚本自己做。
 

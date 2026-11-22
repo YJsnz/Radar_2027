@@ -246,6 +246,12 @@ car_img_size = tuple(int(value) for value in inference_cfg.get('car_img_size', [
 armor_img_size = tuple(int(value) for value in inference_cfg.get('armor_img_size', [640, 640]))
 armor_canvas_size = tuple(int(value) for value in inference_cfg.get('armor_canvas_size', armor_img_size[::-1]))
 armor_conf_threshold = min(max(float(inference_cfg.get('armor_conf_threshold', 0.4)), 0.0), 1.0)
+cuda_graph_enabled = bool(inference_cfg.get('cuda_graph', False))
+preprocess_backend = str(inference_cfg.get('preprocess_backend', 'opencv')).strip().lower()
+if preprocess_backend not in ('opencv', 'cvcuda', 'cuda_kernel'):
+    raise ValueError('inference.preprocess_backend 仅支持 opencv、cvcuda 或 cuda_kernel')
+if preprocess_backend == 'cuda_kernel' and algorithm_mode != 'legacy':
+    raise ValueError('cuda_kernel 当前只支持 legacy 装甲板 ROI 拼接路径')
 vehicle_tracker_cfg = config.get('algorithm', {}).get('vehicle_tracker', {})
 vehicle_low_confidence = min(
     max(float(vehicle_tracker_cfg.get('low_confidence', 0.10)), 0.0),
@@ -1978,7 +1984,8 @@ weights_path = config['paths']['models']['car']
 weights_path_next = config['paths']['models']['armor']
 detector = YOLOv5Detector(weights_path, img_size=car_img_size, data='yaml/car.yaml',
                           conf_thres=vehicle_low_confidence,
-                          iou_thres=0.5, max_det=14, ui=True, device=MODEL_DEVICE)
+                          iou_thres=0.5, max_det=14, ui=True, device=MODEL_DEVICE,
+                          cuda_graph=cuda_graph_enabled, preprocess_backend=preprocess_backend)
 detector_next = None
 armor_batch_active = False
 armor_batch_path = config.get('paths', {}).get('models', {}).get('armor_batch')
@@ -1993,6 +2000,8 @@ if algorithm_mode == 'hkust_tracker' and armor_batch_path and os.path.isfile(arm
             max_det=8,
             ui=False,
             device=MODEL_DEVICE,
+            cuda_graph=cuda_graph_enabled,
+            preprocess_backend=preprocess_backend,
         )
         if not detector_next.supports_dynamic_batch:
             raise RuntimeError('engine 没有动态 batch profile')
@@ -2006,7 +2015,8 @@ if detector_next is None:
                                    conf_thres=armor_conf_threshold, iou_thres=0.2,
                                    img_size=armor_img_size,
                                    max_det=16 if algorithm_mode == 'hkust_tracker' else 10,
-                                   ui=algorithm_mode == 'legacy', device=MODEL_DEVICE)
+                                   ui=algorithm_mode == 'legacy', device=MODEL_DEVICE,
+                                   cuda_graph=cuda_graph_enabled, preprocess_backend=preprocess_backend)
 print(f"推理尺寸: 车辆={car_img_size[1]}x{car_img_size[0]}, "
       f"装甲板={'320x320 dynamic batch' if armor_batch_active else f'{armor_img_size[1]}x{armor_img_size[0]} static tile'}")
 print(
@@ -2423,20 +2433,21 @@ while not stop_requested:
     roi_pos = []
     car_entries = []
     confirmed_armor_candidates = []
+    use_gpu_roi_pack = detector_next.preprocessing_backend in ('cvcuda', 'cuda_kernel')
     for detection in result0:
         cls, xywh, conf = detection
         if cls == 'car':
             left, top, w, h = xywh
             left, top, w, h = int(left), int(top), int(w), int(h)
             cropped = img0[top:top + h, left:left + w]
-            cropped_img = np.ascontiguousarray(cropped)
+            cropped_img = None if use_gpu_roi_pack else np.ascontiguousarray(cropped)
             car_entries.append((float(conf), cropped_img, (left, top, w, h)))
-    detector.draw_detections(img0, result0)
     if not multi_car_recognition and len(car_entries) > 1:
         car_entries.sort(key=lambda x: x[0], reverse=True)
         car_entries = car_entries[:1]
     for _, cropped_img, pos in car_entries:
-        roi_list.append(cropped_img)
+        if cropped_img is not None:
+            roi_list.append(cropped_img)
         roi_pos.append(pos)
 
     # 拼接ROI并批量识别
@@ -2477,10 +2488,29 @@ while not stop_requested:
         return canvases, canvas_rois
 
 
-    if roi_list:
-        canvases, canvas_rois = pack_rois_to_canvas(roi_list, roi_pos, padding=10)
-        for i, (canvas, rois) in enumerate(zip(canvases, canvas_rois)):
-            result_n = detector_next.predict(canvas)
+    if roi_pos:
+        canvas_batches = []
+        if use_gpu_roi_pack:
+            packed = detector_next.predict_packed_rois(
+                img0,
+                roi_pos,
+                armor_canvas_size,
+                padding=10,
+                include_display=show_armor_canvas,
+            )
+            canvas_batches = [
+                (display, rois, result_n)
+                for result_n, rois, display in packed
+            ]
+        else:
+            canvases, canvas_rois = pack_rois_to_canvas(roi_list, roi_pos, padding=10)
+            canvas_batches = [
+                (canvas, rois, detector_next.predict(canvas))
+                for canvas, rois in zip(canvases, canvas_rois)
+            ]
+        detector.draw_detections(img0, result0)
+
+        for i, (canvas, rois, result_n) in enumerate(canvas_batches):
             if show_armor_canvas:
                 canvas_show = canvas.copy()
                 for _, rx, ry, rw, rh, _, _ in rois:
@@ -2526,11 +2556,18 @@ while not stop_requested:
                     color_committed = True
                     color_debug_text = None
                     if vehicle_color_hold_enabled:
-                        crop_left = max(0, int(x))
-                        crop_top = max(0, int(y))
-                        crop_right = min(canvas.shape[1], int(x + w))
-                        crop_bottom = min(canvas.shape[0], int(y + h))
-                        armor_crop = canvas[crop_top:crop_bottom, crop_left:crop_right]
+                        if use_cvcuda_roi_pack:
+                            source_left = max(0, int(x0))
+                            source_top = max(0, int(y0))
+                            source_right = min(img0.shape[1], int(x0 + w))
+                            source_bottom = min(img0.shape[0], int(y0 + h))
+                            armor_crop = img0[source_top:source_bottom, source_left:source_right]
+                        else:
+                            crop_left = max(0, int(x))
+                            crop_top = max(0, int(y))
+                            crop_right = min(canvas.shape[1], int(x + w))
+                            crop_bottom = min(canvas.shape[0], int(y + h))
+                            armor_crop = canvas[crop_top:crop_bottom, crop_left:crop_right]
                         model_cls = best_cls
                         color_evidence = analyze_armor_light_color(
                             armor_crop,
@@ -2619,6 +2656,9 @@ while not stop_requested:
                         'color_held': color_held,
                         'color_debug_text': color_debug_text,
                     })
+
+    else:
+        detector.draw_detections(img0, result0)
 
     confirmed_roi_indices = {candidate['roi_idx'] for candidate in confirmed_armor_candidates}
     recognized_names = set()

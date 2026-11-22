@@ -225,6 +225,10 @@
   - [x] 完成视觉相机与 YOLO 首轮性能基线，并在预测入口移除冗余整帧复制；200 组同输入交错对比的输出一致，车辆模型均值由 4.447 ms 降至 4.226 ms。相机实测 91.23 FPS；装甲板 1280 路径模型调用约 14.23 ms（测试画布，不代表实车端到端）。完整主循环、目标场景召回、绘图/录像和 ROS 压力尚未测完，父项继续未完成。详见 [视觉推理性能基线](docs/2027-adaptation/vision_inference_baseline_20261121.md)。
   - [x] 保持装甲板输入 1280×1280，构建 TensorRT 11.1 / RTX 4060 SM89 FP16 候选引擎：仓库图片交错测速均值 14.242→7.966 ms、P95 17.084→10.102 ms。候选与 FP32 输出有少量像素/置信度微差，暂无 2027 标注录像，因此仅保存为候选、不切换默认。同步修复 TensorRT 11 导出器强类型建图。相机 SDK 复用缓冲区改为加锁借用，主循环复制安全快照；实测取流仍受 11 ms 曝光限制在约 91 FPS。完整主循环吞吐和目标精度验收未完成，详见 [视觉推理性能基线](docs/2027-adaptation/vision_inference_baseline_20261121.md)。
   - [x] TensorRT 装甲板输入保持 1280×1280，保留 OpenCV letterbox 数值行为，将 BGR→RGB/CHW 输入布局转换移到 CUDA。640×640 ROI 画布条件下，四张仓库图片的新旧检测输出完全一致；FP32 均值 15.197→13.548 ms，FP16 候选 8.351→7.032 ms。样本不含 2027 标注目标，完整主循环和目标精度验收仍未完成，详见 [视觉推理性能基线](docs/2027-adaptation/vision_inference_baseline_20261121.md)。
+  - [x] 固定尺寸 TensorRT 引擎接入 CUDA Graph，车辆与装甲板两张图在同一进程捕获成功；单模型检测输出逐项相同。2026-11-22 同进程交错测得车辆均值 5.416→5.167 ms、装甲板 15.311→15.104 ms，但双级链路均值仅 20.118→20.077 ms（不足 0.3%），P95 为 22.023→22.184 ms，未见明确整链路收益。`inference.cuda_graph` 默认开启，动态引擎自动回退；完整比赛主循环和 2027 标注录像验收仍未完成。
+  - [x] 接入可选 CV-CUDA GPU ROI 裁切、拼接和预处理；四个 ROI 的 GPU 拼画布与原 CPU 画布逐像素一致。2026-11-22 固定同一组 8 个车框、启用 CUDA Graph 后，装甲板 ROI 链路均值 15.381→13.882 ms（约快 9.7%），类别和框相同但置信度有微差；组合到两级检测时均值 20.117→18.881 ms（约快 6.1%），但整帧 CV-CUDA 预处理造成车框约 1 px 偏移，并出现装甲板类别变化。`inference.preprocess_backend` 仍默认 `opencv`，CV-CUDA 仅作可选候选，待标注录像验收。
+  - [x] 增加可选融合 Triton CUDA 核函数，仅用于 `legacy` 装甲板 ROI 路径；静态图 8 ROI 对照中，融合核预处理均值 1.094 ms，两级链路均值比 OpenCV 低约 2%。2026-11-22 实机单车复测：固定帧 30 组两级链路均值 25.181→21.585 ms；并发取流时处理速率 38.54→44.95 FPS，车框和装甲类别一致、置信度最大差 0.000073。仅覆盖单一场景和每帧一个 ROI，不含绘图、ROS、录像，也不是带真值标注的 2027 验收；默认仍为 `opencv`。详见 [视觉推理性能基线](docs/2027-adaptation/vision_inference_baseline_20261121.md)。
+  - [ ] 用带 2027 机器人标注的录像验证 CV-CUDA 和融合 CUDA 核函数的召回、类别和定位误差，并测完整主循环与 ROS/录像压力；通过后再决定是否将预处理默认切换为加速后端。
 - [ ] 为射频参数自动调优建立分层候选配置与质量指标；官方新赛季物理层参数发布后，确保配置可更新并能记录实际使用参数。
 - [ ] 对关键策略增加可回放的输入输出记录，使阈值或算法变更可以在相同数据上比较。
 
@@ -240,8 +244,8 @@
 
 | 方向与资料 | 可利用的部分 | 本项目接入条件 | 建议顺序 |
 |---|---|---|---|
-| [CUDA Graph](https://docs.nvidia.com/deeplearning/tensorrt/latest/performance/optimization.html) | 复用捕获的 GPU 执行图，减少重复提交算子的 CPU 开销 | 当前预测会创建输入张量，需先固定输入输出缓冲地址、整理 stream 同步；先捕获固定尺寸 TensorRT 本体，NMS 与结果处理先保持原路径；无需重新训练 | 优先实测 |
-| [CV-CUDA](https://cvcuda.github.io/CV-CUDA/modules/python/operators.html) | GPU ROI 裁剪、缩放、归一化与布局转换，尝试复用同一份上传图像 | 核对 OpenCV 插值、补边、BGR/RGB、数值精度和 ROI 坐标还原；逐项比较新旧输入和输出，再测完整主循环，避免只看算子耗时 | 接续 GPU 优化 |
+| [CUDA Graph](https://docs.nvidia.com/deeplearning/tensorrt/latest/performance/optimization.html) | 已接入固定尺寸 TensorRT 推理图，减少重复提交开销 | 捕获 TensorRT 本体，NMS 与结果处理沿用原路径；静态车/装甲引擎可用，动态引擎回退普通推理；全链路验收仍待完成 | 软件对照完成 |
+| [CV-CUDA](https://cvcuda.github.io/CV-CUDA/modules/python/operators.html) | 已接入可选 GPU ROI 裁切、拼接、缩放、归一化和布局转换 | 画布与 ROI 元数据对照一致；像素插值导致轻微置信度变化，当前保留 OpenCV 默认，待用 2027 标注录像复核 | 标注数据具备后验收 |
 | [TrackTrack，CVPR 2025](https://github.com/kamkyu94/TrackTrack) | 优先借鉴轨迹感知的防重复建轨和关联策略 | 接入 `vision/tracking/tracker.py`；完整方案涉及外观特征和更多检测候选，需另评估检测接口；验证真实双车重叠时不会被错误合并 | 先做局部机制对照 |
 | [OC-SORT](https://github.com/noahcao/OC_SORT) | 用遮挡前后观测修正运动状态，改善急转、变速和短时丢失后的恢复 | 可复用现有车辆检测结果，无需重新训练；与现有跟踪器分别对照，机器人编号继续由装甲板证据确认，预测状态保持可追踪 | 轻量跟踪对照 |
 | [UCMCTrack，AAAI 2024](https://arxiv.org/abs/2312.08952) | 借鉴世界坐标关联、投影误差传播和马氏距离门控 | 原方法假设单一地平面；需结合高地、坡道和通道分区，并评估车框接地点误差。现有 `tool/evaluate_2027_projection_models.py` 的射线与 STEP 网格相交仅为离线几何参考 | 先做几何离线实验 |
