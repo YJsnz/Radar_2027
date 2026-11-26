@@ -96,6 +96,9 @@ def _load_hik_sdk():
 with open("config.yaml", "r", encoding="utf-8") as f:  # 指定 UTF-8 编码
     config = yaml.safe_load(f)
 config = apply_map_runtime(config)
+test_config = config.get('global', {}).get('test', {})
+use_test_image = isinstance(test_config, dict) and bool(test_config.get('use_test_image', False))
+camera_mode = 'test' if use_test_image else config['global']['camera_mode']
 
 _runtime_status_error_reported = False
 
@@ -139,7 +142,7 @@ try:
         heartbeat_at=time.time(),
         phase="starting",
         state=config.get('global', {}).get('state'),
-        camera_mode=config.get('global', {}).get('camera_mode'),
+        camera_mode=camera_mode,
         serial_enabled=serial_requested,
         serial_port=config.get('serial', {}).get('port'),
         referee_transport=referee_mode,
@@ -174,7 +177,6 @@ assert config['filter']['type'] in ['sliding_window', 'hybrid_gated_kalman', 'hy
 if config['filter']['type'] == 'sliding_window':
     assert 1 <= config['filter']['sliding_window']['window_size'] <= 20, "滑动窗口大小应在1-20之间"
 # 图像测试模式
-camera_mode = config['global']['camera_mode']  # test / hik / mindvision / video
 runtime_camera_intrinsics = load_runtime_intrinsics()
 if runtime_camera_intrinsics is not None and not runtime_camera_intrinsics.values["physical_validation_confirmed"]:
     print("警告：当前加载的是未完成独立几何核验的本机候选内参；仅供当前设备调试，不代表比赛验收")
@@ -2077,10 +2079,13 @@ def run_camera_worker(target, *args):
         set_camera_error(f"图像输入启动失败: {detail}")
 
 if camera_mode == 'test':
-    # 优先使用视频测试配置，其次回落到静态图片
+    # 固定图片开关优先，其次使用测试视频，最后回落到静态图片
     test_cfg = config.get('global', {}).get('test', {}) if isinstance(config.get('global', {}).get('test', {}), dict) else {}
     video_path = test_cfg.get('video_path') or config.get('paths', {}).get('test_video')
-    if video_path and isinstance(video_path, str) and len(video_path) > 0:
+    if use_test_image:
+        camera_image = cv2.imread(config['paths']['test_img'])
+        print(f"使用静态测试图片：{config['paths']['test_img']}")
+    elif video_path and isinstance(video_path, str) and len(video_path) > 0:
         if not os.path.exists(video_path):
             print(f"测试视频路径不存在：{video_path}，回退到静态测试图片")
             camera_image = cv2.imread(config['paths']['test_img'])

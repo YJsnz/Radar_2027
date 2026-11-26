@@ -143,7 +143,8 @@ def _load_hik_sdk():
 
 def read_test_calibration_image():
     test_cfg = config.get('global', {}).get('test', {})
-    video_path = test_cfg.get('video_path') if isinstance(test_cfg, dict) else ''
+    use_test_image = isinstance(test_cfg, dict) and bool(test_cfg.get('use_test_image', False))
+    video_path = test_cfg.get('video_path') if isinstance(test_cfg, dict) and not use_test_image else ''
     if video_path and os.path.exists(video_path):
         cap = cv2.VideoCapture(video_path)
         if cap.isOpened():
@@ -1019,7 +1020,9 @@ class MyUI(QWidget):
 
 
 if __name__ == '__main__':
-    camera_mode = config['global']['camera_mode']  # test / hik / mindvision / video
+    test_config = config.get('global', {}).get('test', {})
+    use_test_image = isinstance(test_config, dict) and bool(test_config.get('use_test_image', False))
+    camera_mode = 'test' if use_test_image else config['global']['camera_mode']  # test / hik / mindvision / video
     runtime_camera_intrinsics = load_runtime_intrinsics()
     if runtime_camera_intrinsics is not None and not runtime_camera_intrinsics.values["physical_validation_confirmed"]:
         print('警告：当前加载的是未完成独立几何核验的本机候选内参；仅供当前设备调试，不代表比赛验收')
