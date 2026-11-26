@@ -2573,7 +2573,7 @@ while not stop_requested:
                     color_committed = True
                     color_debug_text = None
                     if vehicle_color_hold_enabled:
-                        if use_cvcuda_roi_pack:
+                        if use_gpu_roi_pack:
                             source_left = max(0, int(x0))
                             source_top = max(0, int(y0))
                             source_right = min(img0.shape[1], int(x0 + w))
