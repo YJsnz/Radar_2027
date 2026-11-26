@@ -30,6 +30,9 @@ export INTERFERENCE_LEVEL="${INTERFERENCE_LEVEL:-$(yaml_get radio.interference_l
 export RM_RADIO_INTELLIGENT_MODE="${RM_RADIO_INTELLIGENT_MODE:-$(yaml_get radio.intelligent_mode true)}"
 export RX1_URI="${RX1_URI:-$(yaml_get radio.rx1_uri ip:192.168.9.110)}"
 export RX2_URI="${RX2_URI:-$(yaml_get radio.rx2_uri ip:192.168.9.111)}"
+operator_uid="${SUDO_UID:-$(id -u)}"
+export RM_RADIO_DEVICE_SELECTION_REQUEST="${RM_RADIO_DEVICE_SELECTION_REQUEST:-/tmp/shark-radio-device-selection-${operator_uid}.request}"
+export RM_RADIO_SUPERVISED_RX_PID_FILE="${RM_RADIO_SUPERVISED_RX_PID_FILE:-/tmp/shark-radio-rx-${operator_uid}.pid}"
 export RTLSDR_LIBRARY_DIR="${RTLSDR_LIBRARY_DIR:-$(yaml_get radio.rtl_driver_library_dir '')}"
 RTLSDR_LIBRARY_DIR="${RTLSDR_LIBRARY_DIR/#\~\//$HOME/}"
 if [[ -n "$RTLSDR_LIBRARY_DIR" && ( "$RX1_URI" == rtlsdr:* || "$RX2_URI" == rtlsdr:* ) ]]; then

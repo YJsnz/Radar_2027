@@ -236,7 +236,12 @@ start_service() {
   # are already owned by this wrapper so its optional standalone controls do
   # not create a second RX/referee stack.
   case "$name" in
-    rx) export RM_RADIO_SUPERVISED_RX_PID="$service_pid" ;;
+    rx)
+      export RM_RADIO_SUPERVISED_RX_PID="$service_pid"
+      local pid_tmp="${RM_RADIO_SUPERVISED_RX_PID_FILE}.$$"
+      printf '%s\n' "$service_pid" >"$pid_tmp"
+      mv -f "$pid_tmp" "$RM_RADIO_SUPERVISED_RX_PID_FILE"
+      ;;
     referee) export RM_RADIO_SUPERVISED_REFEREE_PID="$service_pid" ;;
   esac
 }
@@ -303,6 +308,7 @@ stop_all() {
   # A child can fork between the first PID scan and signal delivery. Re-scan
   # the complete RX scope once more before declaring shutdown complete.
   rm_radio_guard_residual "match-rx-cleanup" "${MATCH_RESIDUAL_PATTERNS[@]}" || true
+  rm -f "$RM_RADIO_SUPERVISED_RX_PID_FILE"
   unregister_match_wrapper
 }
 
@@ -361,6 +367,7 @@ if [[ "${INTERFERENCE_FRONTEND_PROFILE,,}" == "broadcast" ]]; then
 fi
 rx2_setters="{\"cen_f\":$int_freq,\"center_F\":$int_freq,\"BW\":$int_bw,\"LowPass\":$int_lp,\"bw_re\":$int_bw,\"sncy\":\"sncy_gr\",\"sen_re\":$int_sen,\"rx_tracking\":true,\"GainMode\":\"$INTERFERENCE_RX_GAIN_MODE\",\"Gain\":$INTERFERENCE_RX_GAIN}"
 
+start_rx_service() {
 if is_true "$RUN_RX"; then
   # GNU Radio fmcomms2 source 不设置 rf_port_select；按板卡接线预设 IIO RX。
   # 本机 Pluto 使用 A_BALANCED；原 E310 配置使用 B_BALANCED。
@@ -441,6 +448,82 @@ if is_true "$RUN_RX"; then
     disable_gui_sinks:="$DISABLE_GUI_SINKS" \
     qt_platform:="$RADIO_QT_PLATFORM"
 fi
+}
+
+start_rx_service
+
+valid_rx_uri() {
+  [[ "$1" =~ ^(ip:[A-Za-z0-9._:-]+|usb:[A-Za-z0-9._:-]+|rtlsdr:[A-Za-z0-9._-]+)$ ]]
+}
+
+restart_rx_for_device_selection() {
+  local request_uri1 request_uri2 rx_pid rx_index
+  [[ -f "$RM_RADIO_DEVICE_SELECTION_REQUEST" ]] || return 0
+  local -a selected_uris=()
+  if ! mapfile -t selected_uris <"$RM_RADIO_DEVICE_SELECTION_REQUEST"; then
+    echo "[match-rx][WARN] 无法读取 RX 设备切换请求。" >&2
+    return 0
+  fi
+  request_uri1="${selected_uris[0]:-}"
+  request_uri2="${selected_uris[1]:-}"
+  rm -f "$RM_RADIO_DEVICE_SELECTION_REQUEST"
+  if ((${#selected_uris[@]} != 2)) || ! valid_rx_uri "$request_uri1" || ! valid_rx_uri "$request_uri2" || [[ "$request_uri1" == "$request_uri2" ]]; then
+    echo "[match-rx][WARN] RX 设备切换请求无效；需提供两个不同的 ip:/usb:/rtlsdr: URI。" >&2
+    return 0
+  fi
+  if [[ "$request_uri1" == "$RX1_URI" && "$request_uri2" == "$RX2_URI" ]]; then
+    echo "[match-rx] RX 设备切换请求与当前配置一致；已按当前设备运行。"
+    return 0
+  fi
+
+  if [[ -n "$RTLSDR_LIBRARY_DIR" && ( "$request_uri1" == rtlsdr:* || "$request_uri2" == rtlsdr:* ) ]]; then
+    if [[ ! -f "$RTLSDR_LIBRARY_DIR/librtlsdr.so.0" ]]; then
+      echo "[match-rx][ERROR] RTL-SDR 驱动缺失，保留当前接收设备：$RTLSDR_LIBRARY_DIR/librtlsdr.so.0" >&2
+      return 0
+    fi
+    case ":${LD_LIBRARY_PATH:-}:" in
+      *":$RTLSDR_LIBRARY_DIR:"*) ;;
+      *) export LD_LIBRARY_PATH="$RTLSDR_LIBRARY_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ;;
+    esac
+  fi
+
+  if ! is_true "$RUN_RX"; then
+    RX1_URI="$request_uri1"
+    RX2_URI="$request_uri2"
+    echo "[match-rx] RX 当前关闭；已保存新设备，下一次启动将使用 RX1=$RX1_URI、RX2=$RX2_URI。"
+    return 0
+  fi
+
+  rx_index=-1
+  for index in "${!NAMES[@]}"; do
+    if [[ "${NAMES[$index]}" == "rx" && "${PIDS[$index]}" != "0" ]]; then
+      rx_index="$index"
+    fi
+  done
+  if [[ "$rx_index" == "-1" ]]; then
+    echo "[match-rx][ERROR] 找不到受管理的 RX 进程；保留当前接收设备。" >&2
+    return 0
+  fi
+
+  rx_pid="${PIDS[$rx_index]}"
+  echo "[match-rx] 正在仅重启双路 RX：RX1=$request_uri1，RX2=$request_uri2。"
+  kill -TERM -- "-$rx_pid" >/dev/null 2>&1 || kill -TERM "$rx_pid" >/dev/null 2>&1 || true
+  for _ in $(seq 1 80); do
+    kill -0 "$rx_pid" >/dev/null 2>&1 || break
+    sleep 0.1
+  done
+  if kill -0 "$rx_pid" >/dev/null 2>&1; then
+    echo "[match-rx][WARN] RX 未及时退出，发送 KILL。" >&2
+    kill -KILL -- "-$rx_pid" >/dev/null 2>&1 || kill -KILL "$rx_pid" >/dev/null 2>&1 || true
+  fi
+  wait "$rx_pid" 2>/dev/null || true
+  PIDS[$rx_index]=0
+  RX1_URI="$request_uri1"
+  RX2_URI="$request_uri2"
+  export RX1_URI RX2_URI
+  start_rx_service
+  echo "[match-rx] 双路 RX 已使用新 URI 重新启动；裁判通信和 Dashboard 未重启。"
+}
 
 if is_true "$RUN_RECORDER"; then
   start_service recorder ros2 run rm_radio_ros rm_match_recorder --ros-args \
@@ -528,6 +611,7 @@ fi
 
 echo "[match-rx] logs: $LOG_DIR"
 while true; do
+  restart_rx_for_device_selection
   for i in "${!PIDS[@]}"; do
     pid="${PIDS[$i]}"
     name="${NAMES[$i]}"

@@ -1,10 +1,13 @@
 import argparse
 import importlib.util
+import json
 import os
 import sys
 import time
 from datetime import datetime
 from pathlib import Path
+from urllib.error import URLError
+from urllib.request import Request, urlopen
 
 
 def _force_pyqt5_qt_plugin_path():
@@ -73,6 +76,8 @@ from camera_calibration import validate_map_calibration
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 CONFIG_PATH = PROJECT_ROOT / "config.yaml"
+RADIO_CONFIG_PATH = PROJECT_ROOT.parent / "radio" / "apps" / "match_rx" / "config.yaml"
+RADIO_DEVICE_DISCOVERY_SCRIPT = PROJECT_ROOT / "radio_device_discovery.py"
 REFEREE_FRESH_SECONDS = 2.0
 
 
@@ -446,6 +451,10 @@ class MatchLauncher(QMainWindow):
         super().__init__()
         self.process = None
         self.process_kind = None
+        self.radio_scan_process = None
+        self.radio_scan_timeout = QTimer(self)
+        self.radio_scan_timeout.setSingleShot(True)
+        self.radio_scan_timeout.timeout.connect(self._stop_rx_device_scan_if_needed)
         self.serial_devices = set()
         self.config = apply_map_runtime(load_config(CONFIG_PATH))
 
@@ -664,6 +673,24 @@ class MatchLauncher(QMainWindow):
         camera_params_layout.addWidget(self.exposure)
         camera_params_layout.addWidget(self.gain)
         serial_form.addRow("曝光 / 增益", camera_params)
+
+        self.rx1_device = StyledComboBox()
+        self.rx2_device = StyledComboBox()
+        self.rx_device_status = QLabel("尚未扫描接收设备。请先刷新，再分别选择 RX1 和 RX2。")
+        self.rx_device_status.setWordWrap(True)
+        serial_form.addRow("RX1 信息波接收设备", self.rx1_device)
+        serial_form.addRow("RX2 干扰波接收设备", self.rx2_device)
+        rx_device_actions = QWidget()
+        rx_device_actions_layout = QHBoxLayout(rx_device_actions)
+        rx_device_actions_layout.setContentsMargins(0, 0, 0, 0)
+        rx_device_actions_layout.setSpacing(10)
+        self.refresh_rx_devices_button = QPushButton("刷新设备")
+        self.apply_rx_devices_button = QPushButton("应用并重启双路 RX")
+        self.apply_rx_devices_button.setObjectName("startButton")
+        rx_device_actions_layout.addWidget(self.refresh_rx_devices_button)
+        rx_device_actions_layout.addWidget(self.apply_rx_devices_button, 1)
+        serial_form.addRow("无线电接收设备", rx_device_actions)
+        serial_form.addRow("设备状态", self.rx_device_status)
         self._add_settings_page(serial_section)
 
         calibration_section, calibration_form = self._make_section("标定与测试")
@@ -914,6 +941,10 @@ class MatchLauncher(QMainWindow):
         self.camera_mode.currentIndexChanged.connect(self._update_mode_fields)
         self.algorithm_mode.currentIndexChanged.connect(self._update_algorithm_fields)
         self.referee_mode.currentIndexChanged.connect(self._update_serial_fields)
+        self.refresh_rx_devices_button.clicked.connect(self._refresh_rx_devices)
+        self.apply_rx_devices_button.clicked.connect(self._apply_rx_devices)
+        self.rx1_device.currentIndexChanged.connect(self._update_rx_apply_state)
+        self.rx2_device.currentIndexChanged.connect(self._update_rx_apply_state)
 
     def _load_settings(self):
         global_config = self.config.get("global", {})
@@ -952,6 +983,7 @@ class MatchLauncher(QMainWindow):
         self.camera_serial.setText(str(camera_config.get("device_serial", "") or ""))
         self.exposure.setValue(float(camera_config.get("exposure_time", 16000.0)))
         self.gain.setValue(float(camera_config.get("gain", 0.0)))
+        self._populate_rx_device_boxes([], self._configured_rx_uris())
 
         calibration_config = self.config.get("calibration", {})
         self.points_per_layer.setValue(int(calibration_config.get("points_per_layer", 4)))
@@ -992,6 +1024,229 @@ class MatchLauncher(QMainWindow):
             self.serial_port.setEditText(current or "/dev/ttyUSB0")
         self.serial_port.blockSignals(False)
         self._poll_status()
+
+    def _configured_rx_uris(self):
+        try:
+            radio_config = load_config(RADIO_CONFIG_PATH).get("radio", {})
+        except Exception as error:
+            self._append_log(f"读取无线电设备配置失败: {error}")
+            radio_config = {}
+        return {
+            "rx1": str(radio_config.get("rx1_uri", "")).strip(),
+            "rx2": str(radio_config.get("rx2_uri", "")).strip(),
+        }
+
+    def _populate_rx_device_boxes(self, devices, configured_uris):
+        for combo, role in ((self.rx1_device, "rx1"), (self.rx2_device, "rx2")):
+            configured_uri = configured_uris.get(role, "")
+            combo.blockSignals(True)
+            combo.clear()
+            selected_index = -1
+            for device in devices:
+                uri = str(device.get("uri", "")).strip()
+                if not uri:
+                    continue
+                index = combo.count()
+                combo.addItem(str(device.get("label", uri)), uri)
+                combo.setItemData(index, True, Qt.UserRole + 1)
+                if uri == configured_uri:
+                    selected_index = index
+            if configured_uri and selected_index < 0:
+                selected_index = combo.count()
+                combo.addItem(f"{configured_uri}（当前配置，未检测到）", configured_uri)
+                combo.setItemData(selected_index, False, Qt.UserRole + 1)
+            if selected_index >= 0:
+                combo.setCurrentIndex(selected_index)
+            combo.blockSignals(False)
+        self._update_rx_apply_state()
+
+    def _refresh_rx_devices(self):
+        if self.radio_scan_process is not None:
+            return
+        configured = self._configured_rx_uris()
+        process = QProcess(self)
+        process.setProcessChannelMode(QProcess.SeparateChannels)
+        process.finished.connect(self._rx_device_scan_finished)
+        process.errorOccurred.connect(self._rx_device_scan_error)
+        self.radio_scan_process = process
+        self.refresh_rx_devices_button.setEnabled(False)
+        self.rx_device_status.setText("正在扫描 PlutoSDR 和 RTL-SDR；扫描期间启动台仍可操作。")
+        self._append_log("正在扫描 IIO/PlutoSDR 与 Soapy/RTL-SDR 设备…")
+        arguments = [str(RADIO_DEVICE_DISCOVERY_SCRIPT)]
+        for uri in (configured.get("rx1", ""), configured.get("rx2", "")):
+            if uri:
+                arguments.extend(("--current-uri", uri))
+        environment = QProcessEnvironment.systemEnvironment()
+        try:
+            radio_config = load_config(RADIO_CONFIG_PATH).get("radio", {})
+            rtl_library_dir = str(radio_config.get("rtl_driver_library_dir", "") or "").strip()
+        except Exception:
+            rtl_library_dir = ""
+        if rtl_library_dir:
+            arguments.extend(("--rtl-library-dir", str(Path(rtl_library_dir).expanduser())))
+            library_path = str(Path(rtl_library_dir).expanduser())
+            inherited_library_path = environment.value("LD_LIBRARY_PATH", "")
+            if library_path not in inherited_library_path.split(os.pathsep):
+                environment.insert(
+                    "LD_LIBRARY_PATH",
+                    f"{library_path}{os.pathsep}{inherited_library_path}" if inherited_library_path else library_path,
+                )
+        process.setProcessEnvironment(environment)
+        process.start(sys.executable, arguments)
+        self.radio_scan_timeout.start(20000)
+
+    def _stop_rx_device_scan_if_needed(self):
+        if self.radio_scan_process is not None and self.radio_scan_process.state() != QProcess.NotRunning:
+            self.radio_scan_process.kill()
+            self.rx_device_status.setText("设备扫描超时；请检查 iio_info / SoapySDRUtil 是否可用后重试。")
+
+    def _rx_device_scan_finished(self, exit_code, _exit_status):
+        process = self.radio_scan_process
+        self.radio_scan_process = None
+        self.radio_scan_timeout.stop()
+        self.refresh_rx_devices_button.setEnabled(True)
+        raw = bytes(process.readAllStandardOutput()).decode("utf-8", errors="replace") if process else ""
+        stderr = bytes(process.readAllStandardError()).decode("utf-8", errors="replace") if process else ""
+        if process is not None:
+            process.deleteLater()
+        try:
+            result = json.loads(raw)
+            devices = result.get("devices", [])
+            warnings = result.get("warnings", [])
+        except (json.JSONDecodeError, AttributeError) as error:
+            self.rx_device_status.setText("扫描结果无法读取，请查看启动台日志。")
+            self._append_log(f"无线电设备扫描结果无效: {error}; {stderr.strip()}")
+            return
+        configured = self._configured_rx_uris()
+        self._populate_rx_device_boxes(devices, configured)
+        if exit_code != 0:
+            self._append_log(f"无线电设备扫描程序退出码={exit_code}; {stderr.strip()}")
+        for warning in warnings:
+            self._append_log(f"设备扫描提示: {warning}")
+        if devices:
+            self.rx_device_status.setText(
+                f"发现 {len(devices)} 台可选接收设备。RX1/RX2 必须选择不同设备；RTL-SDR 需已安装匹配的 Soapy 驱动。"
+            )
+            self._append_log(f"无线电设备扫描完成：发现 {len(devices)} 台设备")
+        else:
+            self.rx_device_status.setText(
+                "未发现可用设备。当前配置保留在下拉框中但不能应用；确认 Pluto 网络/IIO 与 RTL Soapy 驱动后刷新。"
+            )
+            self._append_log("无线电设备扫描完成：未发现可用设备")
+
+    def _rx_device_scan_error(self, error):
+        if self.radio_scan_process is None:
+            return
+        if error == QProcess.FailedToStart:
+            process = self.radio_scan_process
+            self.radio_scan_process = None
+            self.radio_scan_timeout.stop()
+            self.refresh_rx_devices_button.setEnabled(True)
+            self.rx_device_status.setText("无法启动设备扫描程序。")
+            self._append_log(f"无法启动无线电设备扫描: {process.errorString()}")
+            process.deleteLater()
+
+    def _selected_rx_devices(self):
+        return (
+            (self.rx1_device.currentData(), self.rx1_device.currentData(Qt.UserRole + 1) is True),
+            (self.rx2_device.currentData(), self.rx2_device.currentData(Qt.UserRole + 1) is True),
+        )
+
+    def _update_rx_apply_state(self, *_args):
+        if not hasattr(self, "apply_rx_devices_button"):
+            return
+        (rx1_uri, rx1_available), (rx2_uri, rx2_available) = self._selected_rx_devices()
+        self.apply_rx_devices_button.setEnabled(
+            bool(rx1_available and rx2_available and rx1_uri and rx2_uri and rx1_uri != rx2_uri)
+        )
+
+    def _apply_rx_devices(self):
+        (rx1_uri, rx1_available), (rx2_uri, rx2_available) = self._selected_rx_devices()
+        if not rx1_available or not rx2_available:
+            QMessageBox.warning(self, "设备尚未确认", "请先刷新设备，并为 RX1、RX2 各选择一台已检测到的设备。")
+            return
+        if rx1_uri == rx2_uri:
+            QMessageBox.warning(self, "设备重复", "RX1 和 RX2 不能指向同一台设备。")
+            return
+
+        try:
+            radio_config = load_config(RADIO_CONFIG_PATH).get("radio", {})
+            rtl_library_dir = str(radio_config.get("rtl_driver_library_dir", "") or "").strip()
+        except Exception as error:
+            QMessageBox.critical(self, "无线电配置读取失败", str(error))
+            return
+        if rtl_library_dir and any(str(uri).startswith("rtlsdr:") for uri in (rx1_uri, rx2_uri)):
+            driver_path = Path(rtl_library_dir).expanduser() / "librtlsdr.so.0"
+            if not driver_path.is_file():
+                QMessageBox.warning(
+                    self,
+                    "RTL-SDR 驱动未就绪",
+                    f"配置的 RTL-SDR 驱动文件不存在：\n{driver_path}\n请先修复驱动路径，再应用设备。",
+                )
+                return
+
+        try:
+            update_config_values(RADIO_CONFIG_PATH, {
+                "radio.rx1_uri": str(rx1_uri),
+                "radio.rx2_uri": str(rx2_uri),
+            })
+        except Exception as error:
+            QMessageBox.critical(self, "无线电配置保存失败", str(error))
+            self._append_log(f"无线电设备配置保存失败: {error}")
+            return
+
+        dashboard_port = 8765
+        try:
+            app_config = load_config(RADIO_CONFIG_PATH).get("app", {})
+            dashboard_port = int(app_config.get("port", dashboard_port))
+        except Exception:
+            pass
+        payload = json.dumps({
+            "sdr_uris": {"rx1": str(rx1_uri), "rx2": str(rx2_uri)},
+            "persist": True,
+        }).encode("utf-8")
+        dashboard_synced = False
+        try:
+            request = Request(
+                f"http://127.0.0.1:{dashboard_port}/api/config",
+                data=payload,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urlopen(request, timeout=1.5) as response:
+                dashboard_synced = response.status == 200
+        except (OSError, URLError, TimeoutError):
+            pass
+
+        request_path = Path(os.environ.get(
+            "RM_RADIO_DEVICE_SELECTION_REQUEST",
+            f"/tmp/shark-radio-device-selection-{os.environ.get('SUDO_UID', os.getuid())}.request",
+        ))
+        try:
+            request_path.parent.mkdir(parents=True, exist_ok=True)
+            temporary_path = request_path.with_name(f".{request_path.name}.{os.getpid()}.tmp")
+            with temporary_path.open("w", encoding="utf-8") as request_file:
+                request_file.write(f"{rx1_uri}\n{rx2_uri}\n")
+                request_file.flush()
+                os.fsync(request_file.fileno())
+            os.chmod(temporary_path, 0o600)
+            os.replace(temporary_path, request_path)
+        except OSError as error:
+            QMessageBox.critical(self, "无法应用无线电设备", f"设备配置已保存，但无法提交 RX 重启请求：\n{error}")
+            self._append_log(f"RX 重启请求写入失败: {error}")
+            return
+
+        self._append_log(
+            f"已保存 RX1={rx1_uri}、RX2={rx2_uri}，正在请求无线电管理脚本仅重启双路 RX。"
+        )
+        if dashboard_synced:
+            self.rx_device_status.setText(
+                "配置已保存并提交 RX 切换请求。双路接收会短暂中断，裁判通信和 Dashboard 保持运行。"
+            )
+        else:
+            self.rx_device_status.setText(
+                "配置与重启请求已保存；未连接 Dashboard。无线电管理脚本运行时会切换 RX，否则下次启动将读取新配置。"
+            )
 
     def _selected_serial_port(self):
         return self.serial_port.currentText().split(" · ", 1)[0].strip()

@@ -18,6 +18,7 @@
 ## 项目设置
 
 - 配置入口为 `radio/apps/match_rx/config.yaml`，RX1／RX2 分别绑定上述 URI。
+- 启动台“设备与通信”页可刷新 IIO/Pluto 与 Soapy/RTL-SDR 枚举结果，并分别为 RX1／RX2 选择带设备身份的 URI；“应用并重启双路 RX”会保存配置，并让 `match_rx/start.sh` 只重启接收进程组，裁判链路和 Dashboard 保持运行。Pluto 扫描使用 `iio_info -s`、当前 URI 与本机私有网段的 `.1` 地址候选，RTL 通过 Soapy 序列号选择。切换后可在 Dashboard 核对节点的实际 URI；当前软件实现尚未做连接设备的扫描／切换实测。
 - 两路 RX 口使用 `A_BALANCED`，采样率均为 2 MS/s；Pluto 直接使用 IIO 源，不经过 RTL 的 125/128 重采样。
 - 清空部署配置的 `rtl_driver_library_dir`，双 Pluto 启动不再依赖本机 RTL 厂家库；RTL 后端代码继续保留。
 - RX1 使用 manual 32 dB，软件增益上限为 73 dB。本机实际报告 `[-1 1 73]`，原 RTL 的 32.8 dB 写入后只能回读 32 dB，会使严格的预初始化验证失败，因此按硬件步进修正配置和面板值。RX2 保留 fast_attack。

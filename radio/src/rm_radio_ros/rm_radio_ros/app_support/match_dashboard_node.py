@@ -380,6 +380,10 @@ class RadioDashboardNode(Node):
                 "name": name,
                 "running": _pid_is_alive(raw_pid),
                 "pid": int(raw_pid),
+                "pid_file": (
+                    os.environ.get("RM_RADIO_SUPERVISED_RX_PID_FILE", "")
+                    if name == "rx" else ""
+                ),
                 "returncode": None,
                 "externally_managed": True,
                 "owner": "match_rx_start",
@@ -735,15 +739,22 @@ class RadioDashboardNode(Node):
             proc = self._processes.get(name)
             spec = self.state.process_specs.get(name, {})
             externally_managed = bool(spec.get("externally_managed"))
+            managed_pid = spec.get("pid")
+            if externally_managed and name == "rx" and spec.get("pid_file"):
+                try:
+                    managed_pid = int(Path(spec["pid_file"]).read_text(encoding="ascii").strip())
+                    spec["pid"] = managed_pid
+                except (OSError, ValueError):
+                    pass
             running = (
-                _pid_is_alive(spec.get("pid"))
+                _pid_is_alive(managed_pid)
                 if externally_managed
                 else proc is not None and proc.poll() is None
             )
             entry = {
                 **spec,
                 "running": running,
-                "pid": proc.pid if proc is not None else spec.get("pid"),
+                "pid": proc.pid if proc is not None else managed_pid,
                 "returncode": None if proc is None else proc.poll(),
             }
             log_path = spec.get("log_path")
