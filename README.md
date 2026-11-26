@@ -274,6 +274,7 @@
 - [ ] 更新比赛录制与回放清单，保存协议版本、地图版本、模型版本、标定版本、无线电参数和算法配置。
 - [ ] 完成无线电实机联调及接收设备稳定性验收。
   - [x] 启动台“设备与通信”增加 RX1/RX2 设备扫描与选择：Pluto 按 IIO URI 探测、RTL-SDR 按 Soapy 序列号列出；应用后写入无线电配置并只重启双路 RX，Dashboard 跟踪更新后的 RX PID。Python 语法、启动脚本语法及本次改动文件的 diff 检查通过；未连接 Pluto/RTL-SDR，设备枚举和实际切换仍待实机验收。
+  - 2026-11-26 Dashboard USB 健康检查修复：对 `usb:` Pluto 与 RTL-SDR 不再用第二个 `iio_info`／Soapy 上下文探测，改由近期且 URI 匹配的 RX 节点状态确认，避免将接收节点占用接口误报为“Device or resource busy”；实现说明见 [双 Pluto 配置](docs/2027-adaptation/radio_dual_pluto_setup.md)。
   - 2026-11-26：为避免改动 Pluto 板上 IP，增加按 USB 序列号探测直接 IIO URI，并在启动台区分“USB 已插入但 IIO 不可用”；附主机 udev 规则 `radio/scripts/99-pluto-libiio.rules`。当前主机尚未安装规则，双 USB 直连和 RX 切换待权限配置后实机验收。
   - 当前部署已切换为双 USB Pluto：RX1 信息波预设 `ip:192.168.2.1`，RX2 干扰波预设 `ip:192.168.3.1`，不再依赖 RTL 厂家库。第二台地址尚待实机配置核对；目前先接第一台，双机实收继续待验收，见 [双 Pluto 配置](docs/2027-adaptation/radio_dual_pluto_setup.md)。
   - 双 Pluto 配置软件验证：相关启动／脚本、Dashboard 与接收后端 73 项测试通过，环境加载、脚本语法及 diff 检查通过。首台 Pluto 回读增益步进为 1 dB，已将原 RTL 的 32.8 dB 改为可准确回读的 32 dB。

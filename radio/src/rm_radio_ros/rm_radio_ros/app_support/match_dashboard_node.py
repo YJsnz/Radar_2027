@@ -566,15 +566,17 @@ class RadioDashboardNode(Node):
             }
             if not uri:
                 result.update({"available": False, "message": "未配置 URI"})
-            elif uri.startswith('rtlsdr:'):
-                # A second USB owner can interrupt RTL reception; use fresh node status.
+            elif uri.startswith(('rtlsdr:', 'usb:')):
+                # USB SDRs are owned by the RX node while streaming. Do not open a
+                # second Soapy/libiio context just to check the same device.
                 entry = statuses[role]
                 data = entry.get('data') or {}
                 age = self._age_or_none(entry.get('timestamp'), _now())
                 streaming = (age is not None and age <= 2.5 and data.get('started') is True
                              and data.get('rx_uri') == uri)
+                transport = 'RTL-SDR' if uri.startswith('rtlsdr:') else 'Pluto USB IIO'
                 result.update({'available': True if streaming else None,
-                               'message': 'RTL-SDR 接收节点运行中' if streaming else 'RTL-SDR 等待接收节点取流确认'})
+                               'message': f'{transport} 接收节点运行中' if streaming else f'{transport} 等待接收节点取流确认'})
             elif iio_info is None:
                 result.update({"available": None, "message": "未找到 iio_info，无法检查"})
             else:

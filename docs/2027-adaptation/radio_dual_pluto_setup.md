@@ -32,6 +32,7 @@ sudo udevadm control --reload-rules
 
 - 配置入口为 `radio/apps/match_rx/config.yaml`，RX1／RX2 分别绑定上述 URI。
 - 启动台“设备与通信”页可刷新 IIO/Pluto 与 Soapy/RTL-SDR 枚举结果，并分别为 RX1／RX2 选择带设备身份的 URI；“应用并重启双路 RX”会保存配置，并让 `match_rx/start.sh` 只重启接收进程组，裁判链路和 Dashboard 保持运行。Pluto 优先尝试按 USB 序列号探测直接 USB IIO URI，再扫描当前 URI 与本机私有网段的 `.1` 地址候选；RTL 通过 Soapy 序列号选择。USB 直连需要主机 udev 访问权限。切换后可在 Dashboard 核对节点的实际 URI；本次连接设备的直接 USB 扫描／双路切换仍待实机验收。
+- Dashboard 对 `usb:` Pluto 与 `rtlsdr:` 不再另起 `iio_info`／Soapy 探测，避免和正在取流的接收节点争抢 USB 接口；使用 2.5 秒内、`started=true` 且 `rx_uri` 完全匹配的节点状态确认设备运行。节点尚未确认取流时显示“等待接收节点取流确认”，由接收节点自身状态报告真实启动错误。网络 IIO URI 仍使用 `iio_info` 检查。
 - 两路 RX 口使用 `A_BALANCED`，采样率均为 2 MS/s；Pluto 直接使用 IIO 源，不经过 RTL 的 125/128 重采样。
 - 清空部署配置的 `rtl_driver_library_dir`，双 Pluto 启动不再依赖本机 RTL 厂家库；RTL 后端代码继续保留。
 - RX1 使用 manual 32 dB，软件增益上限为 73 dB。本机实际报告 `[-1 1 73]`，原 RTL 的 32.8 dB 写入后只能回读 32 dB，会使严格的预初始化验证失败，因此按硬件步进修正配置和面板值。RX2 保留 fast_attack。
