@@ -1032,8 +1032,15 @@ function radarRobotOrderForSide(side) {
 }
 
 function resolveRadarOwnSide(fusion = {}, serial = {}) {
+  const refereeSide = fusion.detected_side || serial.detected_radio_side;
+  if (refereeSide) return normalizeRadarSide(refereeSide);
+
+  // When the referee serial has no observed robot yet, its effective side is
+  // only the configured fallback. The fusion side can already be confirmed by
+  // the vision launcher's configured side and must drive the map orientation.
+  const visionSide = fusion.side_source === "vision" ? fusion.side : "";
   return normalizeRadarSide(
-    serial.effective_radio_side || fusion.detected_side || fusion.side ||
+    visionSide || serial.effective_radio_side || fusion.side ||
     get(state.latest, ["effective", "radio_side"], "") || $("radioSide")?.value
   );
 }
