@@ -74,7 +74,7 @@ APP_STYLE = """
 QWidget {
     color: #17212b;
     font-family: "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
-    font-size: 13px;
+    font-size: 18px;
 }
 QMainWindow, QWidget#central {
     background: #edf1f2;
@@ -86,11 +86,14 @@ QFrame#header {
 }
 QLabel#brand {
     color: #ffffff;
-    font-size: 22px;
+    font-size: 28px;
     font-weight: 700;
 }
 QLabel#subtitle, QLabel#clock {
     color: #aebbc5;
+}
+QLabel#subtitle {
+    font-size: 16px;
 }
 QFrame#statusBand {
     background: #f8fafb;
@@ -103,11 +106,11 @@ QFrame#statusItem {
 }
 QLabel#statusTitle {
     color: #697781;
-    font-size: 11px;
+    font-size: 14px;
 }
 QLabel#statusValue {
     color: #17212b;
-    font-size: 13px;
+    font-size: 16px;
     font-weight: 600;
 }
 QFrame#section {
@@ -129,23 +132,23 @@ QFrame#settingsNav {
 }
 QLabel#navTitle {
     color: #ffffff;
-    font-size: 16px;
+    font-size: 20px;
     font-weight: 700;
 }
 QLabel#navHint {
     color: #9eb0b5;
-    font-size: 10px;
+    font-size: 13px;
     letter-spacing: 1px;
 }
 QPushButton#settingsNavItem {
     color: #c4d0d3;
     text-align: left;
-    min-height: 48px;
-    padding: 0 12px;
+    min-height: 58px;
+    padding: 0 14px;
     background: transparent;
     border: 0;
     border-radius: 6px;
-    font-size: 13px;
+    font-size: 17px;
 }
 QPushButton#settingsNavItem:hover {
     color: #ffffff;
@@ -158,13 +161,13 @@ QPushButton#settingsNavItem:checked {
 }
 QLabel#sectionTitle {
     color: #34424d;
-    font-size: 14px;
+    font-size: 20px;
     font-weight: 700;
 }
 QLineEdit, QSpinBox, QDoubleSpinBox {
-    min-height: 36px;
+    min-height: 48px;
     min-width: 0;
-    padding: 0 8px;
+    padding: 0 11px;
     background: #ffffff;
     border: 1px solid #c6d1d5;
     border-radius: 7px;
@@ -174,9 +177,9 @@ QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus {
     border: 2px solid #247f6b;
 }
 QComboBox {
-    min-height: 40px;
+    min-height: 52px;
     min-width: 0;
-    padding: 0 38px 0 12px;
+    padding: 0 42px 0 14px;
     color: #1d3036;
     background: #ffffff;
     border: 1px solid #c6d1d5;
@@ -198,7 +201,7 @@ QComboBox:disabled {
 QComboBox::drop-down {
     subcontrol-origin: padding;
     subcontrol-position: top right;
-    width: 34px;
+    width: 40px;
     background: #f1f6f5;
     border-left: 1px solid #d7e1e1;
     border-top-right-radius: 7px;
@@ -212,26 +215,26 @@ QComboBox QAbstractItemView {
     background: #ffffff;
     border: 1px solid #c8d4d7;
     outline: 0;
-    padding: 5px;
+    padding: 7px;
     selection-background-color: #e2f1ed;
     selection-color: #155f53;
 }
 QComboBox QAbstractItemView::item {
-    min-height: 34px;
-    padding: 7px 10px;
+    min-height: 42px;
+    padding: 9px 12px;
     border-radius: 5px;
 }
 QCheckBox {
-    spacing: 8px;
-    min-height: 26px;
+    spacing: 11px;
+    min-height: 36px;
 }
 QCheckBox::indicator {
-    width: 18px;
-    height: 18px;
+    width: 23px;
+    height: 23px;
 }
 QPushButton {
-    min-height: 40px;
-    padding: 0 16px;
+    min-height: 52px;
+    padding: 0 20px;
     border: 1px solid #c6d2d5;
     border-radius: 8px;
     background: #ffffff;
@@ -254,8 +257,8 @@ QPushButton:focus {
     border: 2px solid #247f6b;
 }
 QPushButton#redSide, QPushButton#blueSide {
-    min-height: 42px;
-    font-size: 15px;
+    min-height: 58px;
+    font-size: 20px;
 }
 QPushButton#redSide {
     color: #a8333e;
@@ -287,8 +290,8 @@ QPushButton#saveButton:hover {
     background: #e8f4f0;
 }
 QPushButton#iconButton {
-    min-width: 42px;
-    min-height: 40px;
+    min-width: 52px;
+    min-height: 52px;
     padding: 0;
     border-radius: 8px;
     background: #f7fafb;
@@ -297,8 +300,8 @@ QPushButton#calibrateButton {
     color: #24434a;
     background: #e8f0f1;
     border-color: #c3d3d6;
-    min-height: 48px;
-    font-size: 15px;
+    min-height: 60px;
+    font-size: 20px;
 }
 QPushButton#calibrateButton:hover {
     background: #dce9eb;
@@ -308,8 +311,8 @@ QPushButton#startButton {
     color: #ffffff;
     background: #1d7969;
     border-color: #155f53;
-    min-height: 54px;
-    font-size: 17px;
+    min-height: 68px;
+    font-size: 22px;
 }
 QPushButton#startButton:hover {
     background: #176957;
@@ -319,7 +322,7 @@ QPushButton#stopButton {
     color: #a62f39;
     background: #fff7f7;
     border-color: #e1a6ab;
-    min-height: 44px;
+    min-height: 56px;
 }
 QPushButton#stopButton:enabled {
     color: #ffffff;
@@ -334,9 +337,9 @@ QPlainTextEdit {
     color: #d6e0e5;
     border: 1px solid #263940;
     border-radius: 8px;
-    padding: 10px;
+    padding: 14px;
     font-family: "JetBrains Mono", "Noto Sans Mono CJK SC", monospace;
-    font-size: 12px;
+    font-size: 16px;
 }
 QScrollArea {
     border: 0;
@@ -349,8 +352,8 @@ QTabWidget::pane {
     top: -1px;
 }
 QTabBar::tab {
-    min-height: 36px;
-    padding: 0 22px;
+    min-height: 50px;
+    padding: 0 26px;
     color: #53636b;
     background: #e4eaec;
     border: 1px solid #d7e0e3;
@@ -403,10 +406,10 @@ class StatusIndicator(QFrame):
         super().__init__(parent)
         self.setObjectName("statusItem")
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        self.setMinimumHeight(62)
+        self.setMinimumHeight(82)
 
         self.dot = QLabel()
-        self.dot.setFixedSize(12, 12)
+        self.dot.setFixedSize(15, 15)
         title_label = QLabel(title)
         title_label.setObjectName("statusTitle")
         self.value_label = QLabel("待检测")
@@ -420,15 +423,15 @@ class StatusIndicator(QFrame):
         text_layout.addWidget(self.value_label)
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(18, 10, 18, 10)
-        layout.setSpacing(11)
+        layout.setContentsMargins(20, 13, 20, 13)
+        layout.setSpacing(13)
         layout.addWidget(self.dot)
         layout.addLayout(text_layout)
         self.set_status("待检测", "neutral")
 
     def set_status(self, text, level="neutral"):
         color = self.COLORS.get(level, self.COLORS["neutral"])
-        self.dot.setStyleSheet(f"background: {color}; border-radius: 6px;")
+        self.dot.setStyleSheet(f"background: {color}; border-radius: 7px;")
         self.value_label.setText(text)
 
 
@@ -461,12 +464,12 @@ class MatchLauncher(QMainWindow):
         screen = QApplication.primaryScreen()
         available = screen.availableGeometry() if screen is not None else None
         if available is None or available.width() <= 0 or available.height() <= 0:
-            self.setMinimumSize(820, 520)
-            self.resize(1280, 820)
+            self.setMinimumSize(900, 600)
+            self.resize(1440, 900)
             return
 
-        minimum_width = min(900, max(1, available.width()))
-        minimum_height = min(520, max(1, available.height()))
+        minimum_width = min(1024, max(1, available.width()))
+        minimum_height = min(600, max(1, available.height()))
         width = min(1540, max(minimum_width, int(available.width() * 0.92)))
         height = min(980, max(minimum_height, int(available.height() * 0.90)))
         self.setMinimumSize(minimum_width, minimum_height)
@@ -483,9 +486,9 @@ class MatchLauncher(QMainWindow):
 
         header = QFrame()
         header.setObjectName("header")
-        header.setFixedHeight(82)
+        header.setFixedHeight(104)
         header_layout = QHBoxLayout(header)
-        header_layout.setContentsMargins(26, 12, 26, 12)
+        header_layout.setContentsMargins(30, 16, 30, 16)
 
         brand_layout = QVBoxLayout()
         brand_layout.setSpacing(2)
@@ -498,7 +501,7 @@ class MatchLauncher(QMainWindow):
         self.clock_label = QLabel()
         self.clock_label.setObjectName("clock")
         self.clock_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        self.clock_label.setFont(QFont(self.clock_label.font().family(), 15, QFont.DemiBold))
+        self.clock_label.setFont(QFont(self.clock_label.font().family(), 19, QFont.DemiBold))
         header_layout.addLayout(brand_layout)
         header_layout.addStretch()
         header_layout.addWidget(self.clock_label)
@@ -507,8 +510,8 @@ class MatchLauncher(QMainWindow):
         status_band = QFrame()
         status_band.setObjectName("statusBand")
         status_layout = QHBoxLayout(status_band)
-        status_layout.setContentsMargins(12, 8, 12, 8)
-        status_layout.setSpacing(8)
+        status_layout.setContentsMargins(16, 10, 16, 10)
+        status_layout.setSpacing(12)
         self.program_status = StatusIndicator("运行状态")
         self.camera_status = StatusIndicator("相机状态")
         self.referee_status = StatusIndicator("裁判系统")
@@ -546,7 +549,7 @@ class MatchLauncher(QMainWindow):
         side_row = QWidget()
         side_layout = QHBoxLayout(side_row)
         side_layout.setContentsMargins(0, 0, 0, 0)
-        side_layout.setSpacing(8)
+        side_layout.setSpacing(12)
         side_layout.addWidget(self.red_side)
         side_layout.addWidget(self.blue_side)
         match_form.addRow("己方阵营", side_row)
@@ -567,8 +570,8 @@ class MatchLauncher(QMainWindow):
         toggles = QWidget()
         toggle_layout = QGridLayout(toggles)
         toggle_layout.setContentsMargins(0, 0, 0, 0)
-        toggle_layout.setHorizontalSpacing(14)
-        toggle_layout.setVerticalSpacing(2)
+        toggle_layout.setHorizontalSpacing(18)
+        toggle_layout.setVerticalSpacing(8)
         self.multi_car = QCheckBox("多车识别")
         self.record_video_checkbox = QCheckBox("录制视觉画面 + 标定地图")
         self.record_video_checkbox.setToolTip(
@@ -587,12 +590,12 @@ class MatchLauncher(QMainWindow):
         self.browse_recording_button.setIcon(
             self.style().standardIcon(QStyle.SP_DirOpenIcon)
         )
-        self.browse_recording_button.setIconSize(QSize(18, 18))
+        self.browse_recording_button.setIconSize(QSize(24, 24))
         self.browse_recording_button.setToolTip("选择录像存储目录")
         recording_path_row = QWidget()
         recording_path_layout = QHBoxLayout(recording_path_row)
         recording_path_layout.setContentsMargins(0, 0, 0, 0)
-        recording_path_layout.setSpacing(6)
+        recording_path_layout.setSpacing(10)
         recording_path_layout.addWidget(self.recording_path, 1)
         recording_path_layout.addWidget(self.browse_recording_button)
         match_form.addRow("录像目录", recording_path_row)
@@ -620,13 +623,13 @@ class MatchLauncher(QMainWindow):
         self.refresh_ports_button = QPushButton()
         self.refresh_ports_button.setObjectName("iconButton")
         self.refresh_ports_button.setIcon(self.style().standardIcon(QStyle.SP_BrowserReload))
-        self.refresh_ports_button.setIconSize(QSize(18, 18))
-        self.refresh_ports_button.setFixedWidth(42)
+        self.refresh_ports_button.setIconSize(QSize(24, 24))
+        self.refresh_ports_button.setFixedWidth(52)
         self.refresh_ports_button.setToolTip("刷新串口设备")
         port_row = QWidget()
         port_layout = QHBoxLayout(port_row)
         port_layout.setContentsMargins(0, 0, 0, 0)
-        port_layout.setSpacing(6)
+        port_layout.setSpacing(10)
         port_layout.addWidget(self.serial_port, 1)
         port_layout.addWidget(self.refresh_ports_button)
         serial_form.addRow("串口端口", port_row)
@@ -641,7 +644,7 @@ class MatchLauncher(QMainWindow):
         camera_params = QWidget()
         camera_params_layout = QHBoxLayout(camera_params)
         camera_params_layout.setContentsMargins(0, 0, 0, 0)
-        camera_params_layout.setSpacing(8)
+        camera_params_layout.setSpacing(12)
         self.exposure = QDoubleSpinBox()
         self.exposure.setRange(10.0, 1000000.0)
         self.exposure.setDecimals(1)
@@ -667,13 +670,13 @@ class MatchLauncher(QMainWindow):
         self.refresh_presets_button.setIcon(
             self.style().standardIcon(QStyle.SP_BrowserReload)
         )
-        self.refresh_presets_button.setIconSize(QSize(18, 18))
-        self.refresh_presets_button.setFixedWidth(42)
+        self.refresh_presets_button.setIconSize(QSize(24, 24))
+        self.refresh_presets_button.setFixedWidth(52)
         self.refresh_presets_button.setToolTip("刷新地图预制方案")
         preset_row = QWidget()
         preset_layout = QHBoxLayout(preset_row)
         preset_layout.setContentsMargins(0, 0, 0, 0)
-        preset_layout.setSpacing(6)
+        preset_layout.setSpacing(10)
         preset_layout.addWidget(self.calibration_preset, 1)
         preset_layout.addWidget(self.refresh_presets_button)
         calibration_form.addRow("地图预制", preset_row)
@@ -690,13 +693,13 @@ class MatchLauncher(QMainWindow):
         self.browse_video_button = QPushButton()
         self.browse_video_button.setObjectName("iconButton")
         self.browse_video_button.setIcon(self.style().standardIcon(QStyle.SP_DirOpenIcon))
-        self.browse_video_button.setIconSize(QSize(18, 18))
-        self.browse_video_button.setFixedWidth(42)
+        self.browse_video_button.setIconSize(QSize(24, 24))
+        self.browse_video_button.setFixedWidth(52)
         self.browse_video_button.setToolTip("选择测试视频")
         video_row = QWidget()
         video_layout = QHBoxLayout(video_row)
         video_layout.setContentsMargins(0, 0, 0, 0)
-        video_layout.setSpacing(6)
+        video_layout.setSpacing(10)
         video_layout.addWidget(self.test_video, 1)
         video_layout.addWidget(self.browse_video_button)
         calibration_form.addRow("测试视频", video_row)
@@ -705,10 +708,10 @@ class MatchLauncher(QMainWindow):
 
         self.settings_nav = QFrame()
         self.settings_nav.setObjectName("settingsNav")
-        self.settings_nav.setFixedWidth(176)
+        self.settings_nav.setFixedWidth(220)
         nav_layout = QVBoxLayout(self.settings_nav)
-        nav_layout.setContentsMargins(12, 18, 12, 14)
-        nav_layout.setSpacing(7)
+        nav_layout.setContentsMargins(16, 22, 16, 18)
+        nav_layout.setSpacing(10)
         nav_title = QLabel("配置导航")
         nav_title.setObjectName("navTitle")
         nav_hint = QLabel("MATCH SETUP")
@@ -735,8 +738,8 @@ class MatchLauncher(QMainWindow):
         self.settings_shell = QFrame()
         self.settings_shell.setObjectName("settingsShell")
         settings_shell_layout = QHBoxLayout(self.settings_shell)
-        settings_shell_layout.setContentsMargins(8, 8, 8, 8)
-        settings_shell_layout.setSpacing(10)
+        settings_shell_layout.setContentsMargins(12, 12, 12, 12)
+        settings_shell_layout.setSpacing(14)
         settings_shell_layout.addWidget(self.settings_nav)
         settings_shell_layout.addWidget(self.settings_scroll, 1)
 
@@ -745,13 +748,13 @@ class MatchLauncher(QMainWindow):
         operations.setMinimumWidth(0)
         operations_layout = QVBoxLayout(operations)
         operations_layout.setContentsMargins(2, 2, 2, 2)
-        operations_layout.setSpacing(10)
+        operations_layout.setSpacing(14)
 
         actions_section = QFrame()
         actions_section.setObjectName("section")
         actions_layout = QVBoxLayout(actions_section)
-        actions_layout.setContentsMargins(16, 13, 16, 14)
-        actions_layout.setSpacing(8)
+        actions_layout.setContentsMargins(20, 18, 20, 20)
+        actions_layout.setSpacing(12)
         action_title = QLabel("比赛控制")
         action_title.setObjectName("sectionTitle")
         actions_layout.addWidget(action_title)
@@ -759,15 +762,19 @@ class MatchLauncher(QMainWindow):
         self.save_button = QPushButton("保存比赛配置")
         self.save_button.setObjectName("saveButton")
         self.save_button.setIcon(self.style().standardIcon(QStyle.SP_DialogSaveButton))
+        self.save_button.setIconSize(QSize(24, 24))
         self.calibrate_button = QPushButton("开始标定")
         self.calibrate_button.setObjectName("calibrateButton")
         self.calibrate_button.setIcon(self.style().standardIcon(QStyle.SP_FileDialogDetailedView))
+        self.calibrate_button.setIconSize(QSize(24, 24))
         self.start_button = QPushButton("启动比赛主程序")
         self.start_button.setObjectName("startButton")
         self.start_button.setIcon(self.style().standardIcon(QStyle.SP_MediaPlay))
+        self.start_button.setIconSize(QSize(26, 26))
         self.stop_button = QPushButton("停止当前程序")
         self.stop_button.setObjectName("stopButton")
         self.stop_button.setIcon(self.style().standardIcon(QStyle.SP_MediaStop))
+        self.stop_button.setIconSize(QSize(24, 24))
         self.stop_button.setEnabled(False)
         actions_layout.addWidget(self.save_button)
         actions_layout.addWidget(self.calibrate_button)
@@ -785,7 +792,7 @@ class MatchLauncher(QMainWindow):
 
         self.wide_workspace = QWidget()
         wide_layout = QVBoxLayout(self.wide_workspace)
-        wide_layout.setContentsMargins(18, 14, 18, 16)
+        wide_layout.setContentsMargins(22, 18, 22, 20)
         self.workspace_splitter = QSplitter(Qt.Horizontal)
         self.workspace_splitter.setChildrenCollapsible(False)
         self.workspace_splitter.setHandleWidth(7)
@@ -802,22 +809,22 @@ class MatchLauncher(QMainWindow):
         self._workspace_mode = None
         self.workspace_stack.addWidget(self.wide_workspace)
         self.workspace_stack.addWidget(self.compact_workspace)
-        self._set_workspace_mode(self.width() < 1240)
+        self._set_workspace_mode(self.width() < 1440)
 
     @staticmethod
     def _make_section(title):
         section = QFrame()
         section.setObjectName("section")
         layout = QVBoxLayout(section)
-        layout.setContentsMargins(14, 10, 14, 12)
-        layout.setSpacing(7)
+        layout.setContentsMargins(18, 15, 18, 18)
+        layout.setSpacing(11)
         heading = QLabel(title)
         heading.setObjectName("sectionTitle")
         layout.addWidget(heading)
         form = QFormLayout()
         form.setContentsMargins(0, 0, 0, 0)
-        form.setHorizontalSpacing(18)
-        form.setVerticalSpacing(7)
+        form.setHorizontalSpacing(22)
+        form.setVerticalSpacing(12)
         form.setLabelAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         form.setRowWrapPolicy(QFormLayout.WrapLongRows)
         form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
@@ -866,13 +873,13 @@ class MatchLauncher(QMainWindow):
                 "workspace_splitter",
             )
         ):
-            self._set_workspace_mode(self.width() < 1240)
+            self._set_workspace_mode(self.width() < 1440)
 
     def _add_settings_page(self, section):
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(6, 6, 8, 6)
-        layout.setSpacing(12)
+        layout.setContentsMargins(9, 9, 12, 9)
+        layout.setSpacing(16)
         layout.addWidget(section)
         layout.addStretch()
         self.settings_pages.addWidget(page)
