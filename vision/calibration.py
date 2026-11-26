@@ -439,12 +439,9 @@ class MyUI(QWidget):
         # _,left_image = self.camera_capture.read()
         left_image = camera_image
 
-        # 记录缩放比例
-        self.left_scale_x = left_image.shape[1] / 1350.0
-        self.left_scale_y = left_image.shape[0] / 1000.0
-
-        left_image = cv2.cvtColor(left_image, cv2.COLOR_BGR2RGB)
-        self.left_image = cv2.resize(left_image, (1350, 1000))
+        self.left_scale_x = 1.0
+        self.left_scale_y = 1.0
+        self.left_image = cv2.cvtColor(left_image, cv2.COLOR_BGR2RGB)
         self.left_base_image = self.left_image.copy()
         self.load_side_assets()
         # 缩放图像
@@ -647,10 +644,10 @@ class MyUI(QWidget):
         if right_image is None:
             raise FileNotFoundError(f"无法读取标定地图: {right_image_path}")
 
-        self.right_scale_x = right_image.shape[1] / 550.0
-        self.right_scale_y = right_image.shape[0] / 900.0
+        self.right_scale_x = 1.0
+        self.right_scale_y = 1.0
         right_image = cv2.cvtColor(right_image, cv2.COLOR_BGR2RGB)
-        self.right_image = cv2.resize(right_image, (550, 900))
+        self.right_image = right_image
         self.right_base_image = self.right_image.copy()
 
     def select_opponent(self, opponent_state):
@@ -693,15 +690,23 @@ class MyUI(QWidget):
             if img0 is None:
                 return
             left_image = cv2.cvtColor(img0, cv2.COLOR_BGR2RGB)
-            self.left_image = cv2.resize(left_image, (1350, 1000))
+            self.left_image = left_image
             self.left_base_image = self.left_image.copy()
-            self.left_scale_x = img0.shape[1] / 1350.0
-            self.left_scale_y = img0.shape[0] / 1000.0
+            self.left_scale_x = 1.0
+            self.left_scale_y = 1.0
             self.update_images()
 
     def redraw_points(self):
         self.left_image = self.left_base_image.copy()
         self.right_image = self.right_base_image.copy()
+        image_marker_scale = min(
+            self.left_image.shape[1] / 1350.0,
+            self.left_image.shape[0] / 1000.0,
+        )
+        map_marker_scale = min(
+            self.right_image.shape[1] / 550.0,
+            self.right_image.shape[0] / 900.0,
+        )
         for height in range(2):
             for index, point in enumerate(self.image_points[height]):
                 if point is None:
@@ -709,16 +714,44 @@ class MyUI(QWidget):
                 x, y = point
                 px = int(x / self.left_scale_x)
                 py = int(y / self.left_scale_y)
-                cv2.circle(self.left_image, (px, py), 4, color[height], -1)
-                cv2.putText(self.left_image, str(index), (px, py), cv2.FONT_HERSHEY_SIMPLEX, 1, color[height], 3)
+                cv2.circle(
+                    self.left_image,
+                    (px, py),
+                    max(4, int(round(4 * image_marker_scale))),
+                    color[height],
+                    -1,
+                )
+                cv2.putText(
+                    self.left_image,
+                    str(index),
+                    (px, py),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    max(1.0, image_marker_scale),
+                    color[height],
+                    max(3, int(round(3 * image_marker_scale))),
+                )
             for index, point in enumerate(self.map_points[height]):
                 if point is None:
                     continue
                 x, y = point
                 px = int(x / self.right_scale_x)
                 py = int(y / self.right_scale_y)
-                cv2.circle(self.right_image, (px, py), 4, color[height], -1)
-                cv2.putText(self.right_image, str(index), (px, py), cv2.FONT_HERSHEY_SIMPLEX, 1, color[height], 2)
+                cv2.circle(
+                    self.right_image,
+                    (px, py),
+                    max(4, int(round(4 * map_marker_scale))),
+                    color[height],
+                    -1,
+                )
+                cv2.putText(
+                    self.right_image,
+                    str(index),
+                    (px, py),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    max(1.0, map_marker_scale),
+                    color[height],
+                    max(2, int(round(2 * map_marker_scale))),
+                )
         self.update_images()
 
     def _point_storage(self, kind):
@@ -783,8 +816,8 @@ class MyUI(QWidget):
         scale_y = self.left_scale_y if kind == 'image' else self.right_scale_y
         zoom = self.view_zoom[kind]
         label = self.left_top_label if kind == 'image' else self.right_top_label
-        base_width = 1350 if kind == 'image' else 550
-        base_height = 1000 if kind == 'image' else 900
+        base_image = self.left_image if kind == 'image' else self.right_image
+        base_height, base_width = base_image.shape[:2]
         display_x = min(max(0, event.pos().x() / zoom), base_width - 1)
         display_y = min(max(0, event.pos().y() / zoom), base_height - 1)
         point = (
