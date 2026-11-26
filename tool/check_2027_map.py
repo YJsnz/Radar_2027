@@ -126,62 +126,132 @@ def load_calibration(path, binding, map_shape):
         matrices = np.asarray(archive["matrices"], dtype=np.float64)
         image_points = np.asarray(archive["image_points"], dtype=np.float64)
         map_points = np.asarray(archive["map_points"], dtype=np.float64)
+        image_size = None
+        if {"image_width", "image_height"}.issubset(archive.files):
+            image_size = (
+                int(np.asarray(archive["image_width"]).item()),
+                int(np.asarray(archive["image_height"]).item()),
+            )
     if (matrices.shape != (2, 3, 3) or image_points.ndim != 3
             or map_points.shape != image_points.shape or image_points.shape[0] != 2
             or image_points.shape[1] < 4 or image_points.shape[2] != 2
             or not np.isfinite(matrices).all()
             or not np.isfinite(image_points).all() or not np.isfinite(map_points).all()):
         raise ValueError("标定点 NPZ 的矩阵或点位结构无效")
+    if image_size is not None and min(image_size) <= 0:
+        raise ValueError("标定点 NPZ 的相机图像尺寸无效")
+    if image_size is not None and (
+            np.any(image_points[:, :, 0] < 0)
+            or np.any(image_points[:, :, 0] >= image_size[0])
+            or np.any(image_points[:, :, 1] < 0)
+            or np.any(image_points[:, :, 1] >= image_size[1])):
+        raise ValueError("相机图像标定点超出已记录的图像尺寸")
 
     errors = []
     projected_points = []
+    loo_errors = []
+    loo_projected_points = []
+    image_coverage = []
+    map_coverage = []
     for layer in range(2):
+        source_points = image_points[layer].astype(np.float32)
+        target_points = map_points[layer].astype(np.float32)
         projected = cv2.perspectiveTransform(
-            image_points[layer].astype(np.float32).reshape(-1, 1, 2),
+            source_points.reshape(-1, 1, 2),
             matrices[layer].astype(np.float64),
         ).reshape(-1, 2)
-        residuals = np.linalg.norm(projected - map_points[layer], axis=1)
+        residuals = np.linalg.norm(projected - target_points, axis=1)
         if (not np.isfinite(projected).all()
-                or np.any(map_points[layer, :, 0] < 0)
-                or np.any(map_points[layer, :, 0] >= map_shape[1])
-                or np.any(map_points[layer, :, 1] < 0)
-                or np.any(map_points[layer, :, 1] >= map_shape[0])
+                or np.any(target_points[:, 0] < 0)
+                or np.any(target_points[:, 0] >= map_shape[1])
+                or np.any(target_points[:, 1] < 0)
+                or np.any(target_points[:, 1] >= map_shape[0])
                 or np.any(projected[:, 0] < 0) or np.any(projected[:, 0] >= map_shape[1])
                 or np.any(projected[:, 1] < 0) or np.any(projected[:, 1] >= map_shape[0])):
             raise ValueError(f"第 {layer + 1} 层投影点落在地图边界外")
         projected_points.append(projected.tolist())
         errors.append(residuals.tolist())
+        map_hull = cv2.convexHull(target_points)
+        map_coverage.append(100.0 * cv2.contourArea(map_hull) / (map_shape[0] * map_shape[1]))
+        if image_size is not None:
+            image_hull = cv2.convexHull(image_points[layer].astype(np.float32))
+            image_coverage.append(100.0 * cv2.contourArea(image_hull) / (image_size[0] * image_size[1]))
+        else:
+            image_coverage.append(None)
+
+        layer_loo_errors = [None] * len(source_points)
+        layer_loo_predictions = [None] * len(source_points)
+        if len(source_points) >= 5:
+            for held_out in range(len(source_points)):
+                keep = np.arange(len(source_points)) != held_out
+                try:
+                    loo_matrix, _ = cv2.findHomography(source_points[keep], target_points[keep], method=0)
+                except cv2.error:
+                    loo_matrix = None
+                if loo_matrix is None or not np.isfinite(loo_matrix).all():
+                    continue
+                prediction = cv2.perspectiveTransform(
+                    source_points[held_out:held_out + 1].reshape(-1, 1, 2),
+                    loo_matrix,
+                ).reshape(2)
+                if not np.isfinite(prediction).all():
+                    continue
+                layer_loo_predictions[held_out] = prediction.tolist()
+                layer_loo_errors[held_out] = float(np.linalg.norm(prediction - target_points[held_out]))
+        loo_errors.append(layer_loo_errors)
+        loo_projected_points.append(layer_loo_predictions)
     return {"path": str(matrix_path), "map_points": map_points.tolist(),
-            "projected_points": projected_points, "errors": errors}
+            "projected_points": projected_points, "errors": errors,
+            "loo_projected_points": loo_projected_points, "loo_errors": loo_errors,
+            "image_coverage_percent": image_coverage, "map_coverage_percent": map_coverage}
 
 
-def point_rows(side, points, errors=None):
+def point_rows(side, points, calibration=None):
     rows = []
     for layer_index, layer in enumerate(points["map_points"]):
         for index, (u, v) in enumerate(layer):
             field_x, field_y = field_xy(side, u, v)
-            error = errors[layer_index][index] if errors is not None else None
-            error_text = f"{error:.2f}" if error is not None else "—"
+            fit_error = calibration["errors"][layer_index][index] if calibration else None
+            loo_error = calibration["loo_errors"][layer_index][index] if calibration else None
+            fit_text = f"{fit_error:.2f}" if fit_error is not None else "—"
+            loo_text = f"{loo_error:.2f}" if loo_error is not None else "—"
             rows.append(
                 f"<tr><td>L{layer_index + 1}-{index + 1}</td>"
                 f"<td>({u:.1f}, {v:.1f})</td>"
                 f"<td>({field_x:.1f}, {field_y:.1f})</td>"
-                f"<td>{error_text}</td></tr>"
+                f"<td>{fit_text}</td><td>{loo_text}</td></tr>"
             )
     return "\n".join(rows)
 
 
-def error_summary(errors):
-    if errors is None:
+def error_summary(calibration):
+    if calibration is None:
         return "<p class='muted'>未加载 2027 标定矩阵。候选点可检查坐标与素材方向；当前不代表已完成外参标定。</p>"
     sections = []
-    for index, layer in enumerate(errors):
+    for index, layer in enumerate(calibration["errors"]):
         values = np.asarray(layer, dtype=np.float64)
-        sections.append(
-            f"<li>第 {index + 1} 层拟合点残差：平均 {values.mean():.2f}px，"
-            f"P95 {np.percentile(values, 95):.2f}px，最大 {values.max():.2f}px。</li>"
+        loo_values = np.asarray(
+            [value for value in calibration["loo_errors"][index] if value is not None],
+            dtype=np.float64,
         )
-    return ("<p>以下为参与拟合点残差，不能作为独立精度验收。</p><ul>"
+        loo_text = (
+            f"留一验证 {loo_values.mean():.2f}/{np.percentile(loo_values, 95):.2f}/"
+            f"{loo_values.max():.2f} 地图像素（有效 {len(loo_values)}/{len(layer)} 点）"
+            if len(loo_values) else "留一验证不可用（每层至少需要 5 点）"
+        )
+        image_coverage = calibration["image_coverage_percent"][index]
+        image_coverage_text = (
+            f"相机图像点凸包覆盖 {image_coverage:.1f}%"
+            if image_coverage is not None else "相机图像覆盖率未记录"
+        )
+        map_coverage = calibration["map_coverage_percent"][index]
+        sections.append(
+            f"<li>第 {index + 1} 层：拟合残差均值/P95/最大值 "
+            f"{values.mean():.2f}/{np.percentile(values, 95):.2f}/{values.max():.2f} 地图像素；"
+            f"{loo_text}；{image_coverage_text}；地图点凸包覆盖 {map_coverage:.1f}%。</li>"
+        )
+    return ("<p>拟合残差使用参与求解的点；留一验证每次留出一个点重新拟合，再预测该点。"
+            "两项都不是独立现场精度验收，覆盖率只描述点位分布，不设未核实的通过阈值。</p><ul>"
             + "".join(sections) + "</ul>")
 
 
@@ -198,18 +268,21 @@ def make_report(assets, calibration, output):
     profile = assets["profile"]
     side = assets["binding"]["side"]
     map_height, map_width = assets["map_image"].shape[:2]
-    errors = calibration["errors"] if calibration else None
     projections = calibration["projected_points"] if calibration else [[], []]
+    loo_projections = calibration["loo_projected_points"] if calibration else [[], []]
+    report_points = {"map_points": calibration["map_points"]} if calibration else assets["points"]
     point_data = json.dumps({
-        "layers": assets["points"]["map_points"],
+        "layers": report_points["map_points"],
         "projections": projections,
+        "looProjections": loo_projections,
     }, ensure_ascii=False)
     calibration_line = (
         f"矩阵：{html.escape(calibration['path'])}" if calibration else "当前没有 2027 外参矩阵"
     )
     title_side = "红方" if side == "R" else "蓝方"
-    summary = error_summary(errors)
-    rows = point_rows(side, assets["points"], errors)
+    summary = error_summary(calibration)
+    rows = point_rows(side, report_points, calibration)
+    points_heading = "本次标定点与红蓝坐标换算" if calibration else "候选点与红蓝坐标换算"
     report = f"""<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>2027 {title_side}地图检查</title>
@@ -228,13 +301,13 @@ table{{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}}th
 <div class="layout"><section class="panel">
 <label for="view">地图视图 </label><select id="view"><option value="map">底图与标定点</option><option value="mask">两层选择掩码</option><option value="regions">CAD 区域标签</option></select>
 <canvas id="map" width="{map_width}" height="{map_height}"></canvas>
-<p class="muted">外框表示地图显示图边界；网格每 250 cm。第一层为黄色，第二层为青色。紫红线为标定拟合残差。</p>
+<p class="muted">外框表示地图显示图边界；网格每 250 cm。第一层为黄色，第二层为青色。紫红线/圆为拟合残差；橙色虚线/方块为留一预测残差。</p>
 </section><section>
 <div class="panel"><h2>标定状态</h2><p>{html.escape(calibration_line)}</p>{summary}
 <p class="notice">图纸坐标、CAD 区域和当前参考坐标尚未通过现场测量验证；拟合残差不是独立误差。</p></div>
-<div class="panel"><h2>候选点与红蓝坐标换算</h2>
+<div class="panel"><h2>{points_heading}</h2>
 <p class="muted">地图像素 (u,v) → 参考场地厘米 (X,Y)：{'(v,u)' if side == 'B' else '(2800−v,1500−u)'}。此换算沿用当前参考图公式，不代表裁判坐标已验收。</p>
-<table><thead><tr><th>点</th><th>地图 (u,v) px</th><th>参考 (X,Y) cm</th><th>拟合残差 px</th></tr></thead><tbody>{rows}</tbody></table></div>
+<table><thead><tr><th>点</th><th>标定地图 (u,v) px</th><th>参考 (X,Y) cm</th><th>拟合残差 px</th><th>留一误差 px</th></tr></thead><tbody>{rows}</tbody></table></div>
 <div class="panel"><h2>地形区域编号</h2><div class="legend">{region_legend()}</div>
 <p class="muted">区域来自 CAD 顶视分类，不等同于可通行区、规则禁区或相机遮挡区。</p></div>
 <div class="panel"><h2>资产校验</h2><p>地图：<code>{assets['binding']['map_sha256']}</code></p>
@@ -263,6 +336,7 @@ function draw(){{
     const pts=points.layers[layer];
     for(let i=0;i<pts.length;i++){{const [u,v]=pts[i];
       if(points.projections[layer].length){{const [pu,pv]=points.projections[layer][i];ctx.strokeStyle='#ff4f9a';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(u,v);ctx.lineTo(pu,pv);ctx.stroke();ctx.fillStyle='#ff4f9a';ctx.beginPath();ctx.arc(pu,pv,12,0,Math.PI*2);ctx.fill()}}
+      const loo=points.looProjections[layer][i];if(loo){{const [lu,lv]=loo;ctx.save();ctx.strokeStyle='#ffad42';ctx.lineWidth=4;ctx.setLineDash([10,8]);ctx.beginPath();ctx.moveTo(u,v);ctx.lineTo(lu,lv);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle='#ffad42';ctx.fillRect(lu-10,lv-10,20,20);ctx.restore()}}
       ctx.fillStyle=colors[layer];ctx.strokeStyle='#15202a';ctx.lineWidth=5;ctx.beginPath();ctx.arc(u,v,15,0,Math.PI*2);ctx.fill();ctx.stroke();
       ctx.font='bold 25px sans-serif';ctx.lineWidth=5;ctx.strokeStyle='#15202a';ctx.strokeText(`L${{layer+1}}-${{i+1}}`,u+18,v-12);ctx.fillStyle='white';ctx.fillText(`L${{layer+1}}-${{i+1}}`,u+18,v-12);
     }}
