@@ -177,7 +177,11 @@ assert config['filter']['type'] in ['sliding_window', 'hybrid_gated_kalman', 'hy
 if config['filter']['type'] == 'sliding_window':
     assert 1 <= config['filter']['sliding_window']['window_size'] <= 20, "滑动窗口大小应在1-20之间"
 # 图像测试模式
-runtime_camera_intrinsics = load_runtime_intrinsics()
+if use_test_image:
+    print("静态测试图片不应用相机内参档案")
+    runtime_camera_intrinsics = None
+else:
+    runtime_camera_intrinsics = load_runtime_intrinsics()
 if runtime_camera_intrinsics is not None and not runtime_camera_intrinsics.values["physical_validation_confirmed"]:
     print("警告：当前加载的是未完成独立几何核验的本机候选内参；仅供当前设备调试，不代表比赛验收")
 if runtime_camera_intrinsics is not None and camera_mode != 'mindvision':

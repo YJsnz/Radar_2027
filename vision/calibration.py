@@ -1023,7 +1023,11 @@ if __name__ == '__main__':
     test_config = config.get('global', {}).get('test', {})
     use_test_image = isinstance(test_config, dict) and bool(test_config.get('use_test_image', False))
     camera_mode = 'test' if use_test_image else config['global']['camera_mode']  # test / hik / mindvision / video
-    runtime_camera_intrinsics = load_runtime_intrinsics()
+    if use_test_image:
+        print('静态测试图片不应用相机内参档案')
+        runtime_camera_intrinsics = None
+    else:
+        runtime_camera_intrinsics = load_runtime_intrinsics()
     if runtime_camera_intrinsics is not None and not runtime_camera_intrinsics.values["physical_validation_confirmed"]:
         print('警告：当前加载的是未完成独立几何核验的本机候选内参；仅供当前设备调试，不代表比赛验收')
     if runtime_camera_intrinsics is not None and camera_mode != 'mindvision':
