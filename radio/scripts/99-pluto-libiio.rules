@@ -1,0 +1,2 @@
+# Allow members of plugdev to open PlutoSDR libiio USB interfaces directly.
+SUBSYSTEM=="usb", ATTR{idVendor}=="0456", ATTR{idProduct}=="b673", MODE="0660", GROUP="plugdev", TAG+="uaccess"

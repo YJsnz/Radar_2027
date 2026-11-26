@@ -11,14 +11,27 @@
 | RX1 | `ip:192.168.2.1` | 信息波，参考 RM2027 接收程序更新滤波和同步 | 已识别本次接入的序列号 `03df62ca26572c053ad76ac22e4f341d22`，信息波实收记录见下文。 |
 | RX2 | `ip:192.168.3.1` | 干扰波，沿用 legacy 连续解调 | 第二台的部署预设，尚未确认或写入实机。 |
 
-`ip:` 可以通过 Pluto 的 USB 网络接口通信。两台必须具有不同的设备地址和对应主机接口地址，不能把两个 URI 指向同一台设备。如果两台均使用 `192.168.2.1`，先分开连接并配置第二台的网络，再一起接入核对序列号；仅修改项目 YAML 不会修改设备网络。
+`ip:` 通过 Pluto 的 USB 网络接口通信；采用这种方式时，两台必须具有不同的设备地址和对应主机接口地址，不能把两个 URI 指向同一台设备。如果两台均使用 `192.168.2.1`，先分开连接并配置第二台的网络，再一起接入核对序列号；仅修改项目 YAML 不会修改设备网络。也可以使用下述直接 USB IIO 方式，不改板上网络配置。
+
+### 不改 Pluto 板上配置：直接 USB IIO
+
+启动台也支持通过 libiio USB URI 直接访问 Pluto，不需要修改板上的网络地址或固件。Linux 上 URI 形如 `usb:总线号.设备地址.接口号`；本项目使用 Pluto IIO 接口 `.5`，并按 USB 序列号区分设备。USB 设备地址可能在重新插拔后变化，重新连接后应刷新设备并确认序列号，再应用 RX 选择。
+
+当前部署的 `/dev/bus/usb` 节点为 `root:root`，普通启动台进程没有直接 USB IIO 访问权限。在**主机**执行以下命令安装仓库提供的规则，然后重插 Pluto；这只调整主机访问权限，不改 Pluto 板上内容：
+
+```bash
+sudo install -m 0644 radio/scripts/99-pluto-libiio.rules /etc/udev/rules.d/99-pluto-libiio.rules
+sudo udevadm control --reload-rules
+```
+
+重插后，可按序列号选择两台设备。若不安装主机规则，启动台会显示已通过 USB 识别但 IIO 不可用的设备，不能将其应用到 RX。
 
 首次扫描未发现设备，重新接入后 `lsusb` 与 `iio_info` 均已识别一台 Pluto Rev.B，固件 `v0.39-dirty`。USB 网络接口为 `enx00e022a4acb6`，主机地址 `192.168.2.10/24`。本次序列号与 2026-11-13 的干扰波 Pluto 不同，不能沿用旧设备的身份记录。
 
 ## 项目设置
 
 - 配置入口为 `radio/apps/match_rx/config.yaml`，RX1／RX2 分别绑定上述 URI。
-- 启动台“设备与通信”页可刷新 IIO/Pluto 与 Soapy/RTL-SDR 枚举结果，并分别为 RX1／RX2 选择带设备身份的 URI；“应用并重启双路 RX”会保存配置，并让 `match_rx/start.sh` 只重启接收进程组，裁判链路和 Dashboard 保持运行。Pluto 扫描使用 `iio_info -s`、当前 URI 与本机私有网段的 `.1` 地址候选，RTL 通过 Soapy 序列号选择。切换后可在 Dashboard 核对节点的实际 URI；当前软件实现尚未做连接设备的扫描／切换实测。
+- 启动台“设备与通信”页可刷新 IIO/Pluto 与 Soapy/RTL-SDR 枚举结果，并分别为 RX1／RX2 选择带设备身份的 URI；“应用并重启双路 RX”会保存配置，并让 `match_rx/start.sh` 只重启接收进程组，裁判链路和 Dashboard 保持运行。Pluto 优先尝试按 USB 序列号探测直接 USB IIO URI，再扫描当前 URI 与本机私有网段的 `.1` 地址候选；RTL 通过 Soapy 序列号选择。USB 直连需要主机 udev 访问权限。切换后可在 Dashboard 核对节点的实际 URI；本次连接设备的直接 USB 扫描／双路切换仍待实机验收。
 - 两路 RX 口使用 `A_BALANCED`，采样率均为 2 MS/s；Pluto 直接使用 IIO 源，不经过 RTL 的 125/128 重采样。
 - 清空部署配置的 `rtl_driver_library_dir`，双 Pluto 启动不再依赖本机 RTL 厂家库；RTL 后端代码继续保留。
 - RX1 使用 manual 32 dB，软件增益上限为 73 dB。本机实际报告 `[-1 1 73]`，原 RTL 的 32.8 dB 写入后只能回读 32 dB，会使严格的预初始化验证失败，因此按硬件步进修正配置和面板值。RX2 保留 fast_attack。

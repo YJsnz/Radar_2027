@@ -18,6 +18,8 @@ RTL_USB_IDS = {
     ("0bda", "2833"),
     ("0bda", "2831"),
 }
+PLUTO_USB_ID = ("0456", "b673")
+PLUTO_IIO_USB_INTERFACE = "5"
 
 
 def _command_path(name):
@@ -65,6 +67,34 @@ def _private_pluto_candidates():
     return candidates
 
 
+def _pluto_usb_devices():
+    """Return directly-addressable Pluto USB IIO URIs and physical identities."""
+    devices = []
+    for usb_path in sorted(Path("/sys/bus/usb/devices").glob("*")):
+        try:
+            vendor = (usb_path / "idVendor").read_text(encoding="ascii").strip().lower()
+            product_id = (usb_path / "idProduct").read_text(encoding="ascii").strip().lower()
+        except OSError:
+            continue
+        if (vendor, product_id) != PLUTO_USB_ID:
+            continue
+        try:
+            bus = (usb_path / "busnum").read_text(encoding="ascii").strip()
+            address = (usb_path / "devnum").read_text(encoding="ascii").strip()
+            serial = (usb_path / "serial").read_text(encoding="utf-8").strip()
+            product = (usb_path / "product").read_text(encoding="utf-8").strip()
+        except OSError:
+            continue
+        if not bus.isdigit() or not address.isdigit() or not serial:
+            continue
+        devices.append({
+            "uri": f"usb:{int(bus)}.{int(address)}.{PLUTO_IIO_USB_INTERFACE}",
+            "serial": serial,
+            "product": product or "PlutoSDR",
+        })
+    return devices
+
+
 def _iio_devices(current_uris, warnings):
     iio_info = _command_path("iio_info")
     if not iio_info:
@@ -75,7 +105,8 @@ def _iio_devices(current_uris, warnings):
     if scan_warning:
         warnings.append(f"IIO 设备枚举提示: {scan_warning[:240]}")
 
-    candidates = []
+    usb_devices = _pluto_usb_devices()
+    candidates = [device["uri"] for device in usb_devices]
     for uri in current_uris:
         if uri.startswith(("ip:", "usb:")):
             candidates.append(uri)
@@ -100,15 +131,51 @@ def _iio_devices(current_uris, warnings):
         if serial:
             label_parts.append(f"SN {serial}")
         label_parts.append(uri)
-        item = {"kind": "pluto", "uri": uri, "label": " · ".join(label_parts), "available": True}
+        item = {
+            "kind": "pluto",
+            "uri": uri,
+            "label": " · ".join(label_parts),
+            "available": True,
+            "serial": serial,
+        }
         if serial and serial in serial_to_index:
-            previous = devices[serial_to_index[serial]]
-            if uri in current_uris and previous["uri"] not in current_uris:
-                devices[serial_to_index[serial]] = item
+            index = serial_to_index[serial]
+            previous = devices[index]
+            item_priority = (uri in current_uris, uri.startswith("usb:"))
+            previous_priority = (
+                previous["uri"] in current_uris,
+                previous["uri"].startswith("usb:"),
+            )
+            if item_priority > previous_priority:
+                devices[index] = item
             continue
         if serial:
             serial_to_index[serial] = len(devices)
         devices.append(item)
+
+    for physical in usb_devices:
+        serial = physical["serial"]
+        if serial in serial_to_index:
+            continue
+        serial_to_index[serial] = len(devices)
+        devices.append({
+            "kind": "pluto",
+            "uri": physical["uri"],
+            "label": (
+                f"{physical['product']} · SN {serial} · USB已连接，IIO不可用"
+            ),
+            "available": False,
+            "serial": serial,
+        })
+
+    inaccessible = sum(
+        device["kind"] == "pluto" and not device["available"] for device in devices
+    )
+    if inaccessible:
+        warnings.append(
+            f"USB 已发现 {inaccessible} 台 Pluto，但当前用户无法通过 IIO 打开；"
+            "检查 USB 设备权限后重新插拔并刷新"
+        )
     return devices
 
 

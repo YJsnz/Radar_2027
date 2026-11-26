@@ -1048,7 +1048,7 @@ class MatchLauncher(QMainWindow):
                     continue
                 index = combo.count()
                 combo.addItem(str(device.get("label", uri)), uri)
-                combo.setItemData(index, True, Qt.UserRole + 1)
+                combo.setItemData(index, device.get("available", True) is True, Qt.UserRole + 1)
                 if uri == configured_uri:
                     selected_index = index
             if configured_uri and selected_index < 0:
@@ -1123,11 +1123,33 @@ class MatchLauncher(QMainWindow):
             self._append_log(f"无线电设备扫描程序退出码={exit_code}; {stderr.strip()}")
         for warning in warnings:
             self._append_log(f"设备扫描提示: {warning}")
-        if devices:
+        available_count = sum(device.get("available", True) is True for device in devices)
+        inaccessible_plutos = sum(
+            device.get("kind") == "pluto" and device.get("available") is False
+            for device in devices
+        )
+        if available_count:
             self.rx_device_status.setText(
-                f"发现 {len(devices)} 台可选接收设备。RX1/RX2 必须选择不同设备；RTL-SDR 需已安装匹配的 Soapy 驱动。"
+                f"发现 {available_count} 台可用接收设备。RX1/RX2 必须选择不同设备；"
+                "RTL-SDR 需已安装匹配的 Soapy 驱动。"
+                + (
+                    f"另有 {inaccessible_plutos} 台 Pluto 已通过 USB 识别，但 IIO 无法打开；"
+                    "请检查主机 USB 权限后刷新。"
+                    if inaccessible_plutos else ""
+                )
             )
-            self._append_log(f"无线电设备扫描完成：发现 {len(devices)} 台设备")
+            self._append_log(
+                f"无线电设备扫描完成：IIO 可用 {available_count} 台，"
+                f"USB 识别但不可用 {inaccessible_plutos} 台 Pluto"
+            )
+        elif devices:
+            self.rx_device_status.setText(
+                f"USB 已发现 {inaccessible_plutos} 台 Pluto，但当前用户无法通过 IIO 打开；"
+                "请检查主机 USB 权限后重新插拔并刷新。"
+            )
+            self._append_log(
+                f"无线电设备扫描完成：物理识别 {inaccessible_plutos} 台 Pluto，IIO 均不可用"
+            )
         else:
             self.rx_device_status.setText(
                 "未发现可用设备。当前配置保留在下拉框中但不能应用；确认 Pluto 网络/IIO 与 RTL Soapy 驱动后刷新。"
