@@ -40,7 +40,8 @@ from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QPixmap, QImage, QTextCursor
 from PyQt5.QtWidgets import (
     QApplication, QButtonGroup, QGridLayout, QHBoxLayout, QInputDialog, QLabel,
-    QMenu, QMessageBox, QPushButton, QRadioButton, QTextEdit, QVBoxLayout, QWidget,
+    QMenu, QMessageBox, QPushButton, QRadioButton, QScrollArea, QSizePolicy,
+    QTextEdit, QVBoxLayout, QWidget,
 )
 
 from calibration_presets import (
@@ -342,6 +343,9 @@ class MyUI(QWidget):
         self.points_per_layer = max(4, int(config.get('calibration', {}).get('points_per_layer', 4)))
         self.preset_path = DEFAULT_PRESET_PATH
         self.dragging_point = None
+        self.view_zoom = {'image': 1.0, 'map': 1.0}
+        self.fit_on_resize = {'image': True, 'map': True}
+        self.zoom_labels = {}
         self.initUI()
         requested_preset = os.environ.get(PRESET_ENVIRONMENT_VARIABLE, '').strip()
         if requested_preset:
@@ -355,11 +359,14 @@ class MyUI(QWidget):
         # 左上角部分
         self.state = state if state in ('R', 'B') else 'B'
         self.left_top_label = QLabel(self)
-        self.left_top_label.setFixedSize(1350, 1000)
+        self.left_top_label.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self.left_top_label.setStyleSheet("border: 2px solid black;")
         self.left_top_label.mousePressEvent = self.left_top_clicked
         self.left_top_label.mouseMoveEvent = self.left_top_dragged
         self.left_top_label.mouseReleaseEvent = self.left_top_released
+        self.left_top_label.wheelEvent = lambda event: self._wheel_zoom('image', event)
+        self.left_scroll = self._make_image_scroll_area(self.left_top_label)
+        self.left_zoom_toolbar = self._make_zoom_toolbar('image', '相机画面')
         self.image_points = [[None for _ in range(self.points_per_layer)] for _ in range(2)]
         self.map_points = [[None for _ in range(self.points_per_layer)] for _ in range(2)]
         self.image_counts = [0, 0]
@@ -367,15 +374,19 @@ class MyUI(QWidget):
         self.click_history = []
         # 右上角部分
         self.right_top_label = QLabel(self)
-        self.right_top_label.setFixedSize(550, 900)
+        self.right_top_label.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self.right_top_label.setStyleSheet("border: 2px solid black;")
         self.right_top_label.mousePressEvent = self.right_top_clicked
         self.right_top_label.mouseMoveEvent = self.right_top_dragged
         self.right_top_label.mouseReleaseEvent = self.right_top_released
+        self.right_top_label.wheelEvent = lambda event: self._wheel_zoom('map', event)
+        self.right_scroll = self._make_image_scroll_area(self.right_top_label)
+        self.right_zoom_toolbar = self._make_zoom_toolbar('map', '地图')
 
         # 左下角部分
         self.left_bottom_text = QTextEdit(self)
-        self.left_bottom_text.setFixedSize(300, 60)
+        self.left_bottom_text.setMinimumSize(140, 60)
+        self.left_bottom_text.setMaximumHeight(80)
 
         # 右下角部分
         self.button1 = QPushButton('开始标定', self)
@@ -466,22 +477,165 @@ class MyUI(QWidget):
         hbox_buttons_and_text.addLayout(grid_layout)
         hbox_buttons_and_text.addWidget(self.left_bottom_text)
 
-        vbox_left = QVBoxLayout()
-        vbox_left.addWidget(self.left_top_label)
-
         vbox_right = QVBoxLayout()
-        vbox_right.addWidget(self.right_top_label)
+        vbox_right.addWidget(self.right_zoom_toolbar)
+        vbox_right.addWidget(self.right_scroll, 1)
         vbox_right.addWidget(buttons_and_text_widget)
 
+        vbox_left = QVBoxLayout()
+        vbox_left.addWidget(self.left_zoom_toolbar)
+        vbox_left.addWidget(self.left_scroll, 1)
+
+        vbox_left.setContentsMargins(0, 0, 0, 0)
+        vbox_right.setContentsMargins(0, 0, 0, 0)
+        vbox_left.setSpacing(4)
+        vbox_right.setSpacing(4)
+
         hbox = QHBoxLayout()
-        hbox.addLayout(vbox_left)
-        hbox.addLayout(vbox_right)
+        hbox.addLayout(vbox_left, 6)
+        hbox.addLayout(vbox_right, 4)
+        hbox.setContentsMargins(8, 8, 8, 8)
+        hbox.setSpacing(8)
 
         self.setLayout(hbox)
-        self.setGeometry(0, 0, 1900, 1000)
-        self.setWindowTitle('Calibration UI')
-        self.setWindowFlags(Qt.FramelessWindowHint)
+        screen = QApplication.primaryScreen()
+        if screen is not None:
+            available = screen.availableGeometry()
+            window_width = max(min(available.width(), 760), int(available.width() * 0.92))
+            window_height = max(min(available.height(), 560), int(available.height() * 0.90))
+            self.setMinimumSize(min(760, available.width()), min(560, available.height()))
+            self.setGeometry(
+                available.x() + (available.width() - window_width) // 2,
+                available.y() + (available.height() - window_height) // 2,
+                window_width,
+                window_height,
+            )
+        else:
+            self.setMinimumSize(760, 560)
+            self.resize(1500, 900)
+        self.setWindowTitle('地图标定')
         self.show()
+        QTimer.singleShot(0, lambda: self.fit_view('image'))
+        QTimer.singleShot(0, lambda: self.fit_view('map'))
+
+    def _make_image_scroll_area(self, label):
+        scroll_area = QScrollArea(self)
+        scroll_area.setWidget(label)
+        scroll_area.setWidgetResizable(False)
+        scroll_area.setAlignment(Qt.AlignCenter)
+        scroll_area.setMinimumSize(0, 0)
+        scroll_area.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
+        scroll_area.setStyleSheet('QScrollArea { background: #202124; border: 1px solid #555; }')
+        return scroll_area
+
+    def _make_zoom_toolbar(self, kind, title):
+        toolbar = QWidget(self)
+        layout = QHBoxLayout(toolbar)
+        layout.setContentsMargins(2, 0, 2, 0)
+        layout.setSpacing(5)
+        layout.addWidget(QLabel(title, toolbar))
+        layout.addStretch(1)
+        zoom_out = QPushButton('−', toolbar)
+        zoom_out.setFixedSize(34, 28)
+        zoom_out.clicked.connect(lambda: self.zoom_view(kind, 1 / 1.2))
+        zoom_in = QPushButton('+', toolbar)
+        zoom_in.setFixedSize(34, 28)
+        zoom_in.clicked.connect(lambda: self.zoom_view(kind, 1.2))
+        zoom_label = QLabel('100%', toolbar)
+        zoom_label.setMinimumWidth(48)
+        zoom_label.setAlignment(Qt.AlignCenter)
+        fit_button = QPushButton('适应窗口', toolbar)
+        fit_button.clicked.connect(lambda: self.fit_view(kind))
+        layout.addWidget(zoom_out)
+        layout.addWidget(zoom_label)
+        layout.addWidget(zoom_in)
+        layout.addWidget(fit_button)
+        self.zoom_labels[kind] = zoom_label
+        return toolbar
+
+    def _view_widgets(self, kind):
+        if kind == 'image':
+            return self.left_scroll, self.left_top_label, self.left_image
+        return self.right_scroll, self.right_top_label, self.right_image
+
+    def _render_view(self, kind):
+        _, label, image = self._view_widgets(kind)
+        zoom = self.view_zoom[kind]
+        height, width = image.shape[:2]
+        display_width = max(1, int(round(width * zoom)))
+        display_height = max(1, int(round(height * zoom)))
+        label.resize(display_width, display_height)
+        pixmap = self.convert_cvimage_to_pixmap(image).scaled(
+            display_width,
+            display_height,
+            Qt.IgnoreAspectRatio,
+            Qt.SmoothTransformation,
+        )
+        label.setPixmap(pixmap)
+        self.zoom_labels[kind].setText(f'{zoom * 100:.0f}%')
+
+    def fit_view(self, kind):
+        scroll_area, _, image = self._view_widgets(kind)
+        viewport = scroll_area.viewport().size()
+        height, width = image.shape[:2]
+        available_width = max(1, viewport.width() - 8)
+        available_height = max(1, viewport.height() - 8)
+        self.view_zoom[kind] = min(
+            6.0,
+            max(0.2, min(available_width / width, available_height / height)),
+        )
+        self.fit_on_resize[kind] = True
+        self._render_view(kind)
+
+    def zoom_view(self, kind, factor, anchor=None):
+        scroll_area, label, _ = self._view_widgets(kind)
+        old_zoom = self.view_zoom[kind]
+        new_zoom = min(6.0, max(0.2, old_zoom * factor))
+        if new_zoom == old_zoom:
+            return
+
+        horizontal = scroll_area.horizontalScrollBar()
+        vertical = scroll_area.verticalScrollBar()
+        viewport = scroll_area.viewport()
+        old_x_offset = max(0, (viewport.width() - label.width()) // 2)
+        old_y_offset = max(0, (viewport.height() - label.height()) // 2)
+        anchor_x, anchor_y = anchor if anchor is not None else (
+            viewport.width() / 2,
+            viewport.height() / 2,
+        )
+        content_x = anchor_x + horizontal.value() - old_x_offset
+        content_y = anchor_y + vertical.value() - old_y_offset
+
+        self.view_zoom[kind] = new_zoom
+        self.fit_on_resize[kind] = False
+        self._render_view(kind)
+
+        new_x_offset = max(0, (viewport.width() - label.width()) // 2)
+        new_y_offset = max(0, (viewport.height() - label.height()) // 2)
+        horizontal.setValue(int(content_x * new_zoom / old_zoom - anchor_x + new_x_offset))
+        vertical.setValue(int(content_y * new_zoom / old_zoom - anchor_y + new_y_offset))
+
+    def _wheel_zoom(self, kind, event):
+        delta = event.angleDelta().y()
+        if delta:
+            scroll_area, label, _ = self._view_widgets(kind)
+            viewport = scroll_area.viewport()
+            horizontal = scroll_area.horizontalScrollBar()
+            vertical = scroll_area.verticalScrollBar()
+            x_offset = max(0, (viewport.width() - label.width()) // 2)
+            y_offset = max(0, (viewport.height() - label.height()) // 2)
+            anchor = (
+                event.pos().x() - horizontal.value() + x_offset,
+                event.pos().y() - vertical.value() + y_offset,
+            )
+            self.zoom_view(kind, 1.2 if delta > 0 else 1 / 1.2, anchor)
+            event.accept()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        for kind in ('image', 'map'):
+            if self.fit_on_resize.get(kind, False):
+                QTimer.singleShot(0, lambda view_kind=kind: self.fit_view(view_kind))
 
     def load_side_assets(self):
         self.map_binding = select_map_side(config, self.state)
@@ -530,13 +684,8 @@ class MyUI(QWidget):
             os.system("xdotool key Escape")
 
     def update_images(self):
-
-        left_pixmap = self.convert_cvimage_to_pixmap(self.left_image)
-        self.left_top_label.setPixmap(left_pixmap)
-
-
-        right_pixmap = self.convert_cvimage_to_pixmap(self.right_image)
-        self.right_top_label.setPixmap(right_pixmap)
+        self._render_view('image')
+        self._render_view('map')
 
     def update_camera(self):
         if self.capturing:
@@ -546,6 +695,8 @@ class MyUI(QWidget):
             left_image = cv2.cvtColor(img0, cv2.COLOR_BGR2RGB)
             self.left_image = cv2.resize(left_image, (1350, 1000))
             self.left_base_image = self.left_image.copy()
+            self.left_scale_x = img0.shape[1] / 1350.0
+            self.left_scale_y = img0.shape[0] / 1000.0
             self.update_images()
 
     def redraw_points(self):
@@ -588,12 +739,13 @@ class MyUI(QWidget):
         points, _ = self._point_storage(kind)
         scale_x = self.left_scale_x if kind == 'image' else self.right_scale_x
         scale_y = self.left_scale_y if kind == 'image' else self.right_scale_y
+        zoom = self.view_zoom[kind]
         candidates = []
         for index, point in enumerate(points[height]):
             if point is None:
                 continue
-            point_x = point[0] / scale_x
-            point_y = point[1] / scale_y
+            point_x = point[0] / scale_x * zoom
+            point_y = point[1] / scale_y * zoom
             distance_squared = (point_x - display_x) ** 2 + (point_y - display_y) ** 2
             candidates.append((distance_squared, index))
         if not candidates:
@@ -629,9 +781,12 @@ class MyUI(QWidget):
         _, height, index, _ = self.dragging_point
         scale_x = self.left_scale_x if kind == 'image' else self.right_scale_x
         scale_y = self.left_scale_y if kind == 'image' else self.right_scale_y
+        zoom = self.view_zoom[kind]
         label = self.left_top_label if kind == 'image' else self.right_top_label
-        display_x = min(max(0, event.pos().x()), label.width() - 1)
-        display_y = min(max(0, event.pos().y()), label.height() - 1)
+        base_width = 1350 if kind == 'image' else 550
+        base_height = 1000 if kind == 'image' else 900
+        display_x = min(max(0, event.pos().x() / zoom), base_width - 1)
+        display_y = min(max(0, event.pos().y() / zoom), base_height - 1)
         point = (
             int(display_x * scale_x),
             int(display_y * scale_y),
@@ -685,8 +840,8 @@ class MyUI(QWidget):
             if self.image_counts[self.height] >= self.points_per_layer:
                 self.append_text('图像点已满；可拖动已有编号点进行修改')
                 return
-            x = int(event.pos().x() * self.left_scale_x)
-            y = int(event.pos().y() * self.left_scale_y)
+            x = int(event.pos().x() * self.left_scale_x / self.view_zoom['image'])
+            y = int(event.pos().y() * self.left_scale_y / self.view_zoom['image'])
             index = self.image_points[self.height].index(None)
             self._record_point('image', self.height, index, (x, y))
             self.redraw_points()
@@ -706,8 +861,8 @@ class MyUI(QWidget):
             if self.map_counts[self.height] >= self.points_per_layer:
                 self.append_text('地图点已满；可拖动已有编号点进行修改')
                 return
-            x = int(event.pos().x() * self.right_scale_x)
-            y = int(event.pos().y() * self.right_scale_y)
+            x = int(event.pos().x() * self.right_scale_x / self.view_zoom['map'])
+            y = int(event.pos().y() * self.right_scale_y / self.view_zoom['map'])
             index = self.map_points[self.height].index(None)
             self._record_point('map', self.height, index, (x, y))
             self.redraw_points()
