@@ -20,6 +20,12 @@ def _force_pyqt5_qt_plugin_path():
 
 _force_pyqt5_qt_plugin_path()
 
+# Scale only this Qt process; subprocesses keep the scale factor supplied by
+# the caller (if any), so calibration and match windows do not inherit this UI
+# enlargement accidentally.
+_QT_SCALE_FACTOR_FROM_PARENT = os.environ.get("QT_SCALE_FACTOR")
+os.environ["QT_SCALE_FACTOR"] = "1.7"
+
 from serial.tools import list_ports
 
 from PyQt5.QtCore import QProcess, QProcessEnvironment, QSize, Qt, QTimer
@@ -1241,6 +1247,10 @@ class MatchLauncher(QMainWindow):
         self.process.setProcessChannelMode(QProcess.MergedChannels)
         environment = QProcessEnvironment.systemEnvironment()
         environment.insert("PYTHONUNBUFFERED", "1")
+        if _QT_SCALE_FACTOR_FROM_PARENT is None:
+            environment.remove("QT_SCALE_FACTOR")
+        else:
+            environment.insert("QT_SCALE_FACTOR", _QT_SCALE_FACTOR_FROM_PARENT)
         if kind == "calibration":
             preset_name = str(self.calibration_preset.currentData() or "").strip()
             if preset_name:
