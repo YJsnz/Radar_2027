@@ -22,7 +22,38 @@ assert.ok(toggleStart >= 0 && toggleEnd > toggleStart, 'opponent toggle must re-
 assert.match(html, /id="armorShowOpponent" type="checkbox" aria-label="打开后显示对方 0x0A05 加固区"\s*\/>/);
 assert.doesNotMatch(html.match(/<input id="armorShowOpponent"[^>]*>/)?.[0] || '', /checked/);
 assert.match(css, /\.armor-damage-legend \[hidden\] \{ display: none; \}/);
-assert.match(source, /ARMOR_OPPONENT_DEFAULT_GEOMETRY = Object\.freeze\(\{ widthMm: 55, heightMm: 135/);
+assert.match(source, /ARMOR_OPPONENT_DEFAULT_GEOMETRY = Object\.freeze\(\{ widthMm: 135, heightMm: 55/);
+assert.match(source, /ARMOR_OPPONENT_GEOMETRY_STORAGE_KEY = "match-rx\.adaptive-armor-opponent-geometry\.v2"/);
+assert.match(source, /legacy\.widthMm === 55 && legacy\.heightMm === 135/);
+const loaderStart = source.indexOf('function loadArmorOpponentGeometryCalibration()');
+const loaderEnd = source.indexOf('\nfunction resolveArmorGeometry(', loaderStart);
+assert.ok(loaderStart >= 0 && loaderEnd > loaderStart, 'opponent geometry loader must be present');
+const makeLoaderContext = initial => {
+  const storage = new Map(Object.entries(initial));
+  const context = vm.createContext({
+    armorNumber: value => Number(value) || 0,
+    localStorage: {
+      getItem: key => storage.get(key) ?? null,
+      setItem: (key, value) => storage.set(key, value),
+    },
+  });
+  context.ARMOR_OPPONENT_GEOMETRY_STORAGE_KEY = 'match-rx.adaptive-armor-opponent-geometry.v2';
+  context.ARMOR_OPPONENT_LEGACY_GEOMETRY_STORAGE_KEY = 'match-rx.adaptive-armor-opponent-geometry.v1';
+  vm.runInContext(source.slice(loaderStart, loaderEnd), context);
+  return {context, storage};
+};
+const oldDefault = makeLoaderContext({
+  'match-rx.adaptive-armor-opponent-geometry.v1': JSON.stringify({width_mm:55,height_mm:135}),
+});
+assert.equal(vm.runInContext('loadArmorOpponentGeometryCalibration()', oldDefault.context), null);
+const oldCustom = makeLoaderContext({
+  'match-rx.adaptive-armor-opponent-geometry.v1': JSON.stringify({width_mm:200,height_mm:100}),
+});
+const migrated = vm.runInContext('loadArmorOpponentGeometryCalibration()', oldCustom.context);
+assert.equal(migrated.widthMm, 200);
+assert.equal(migrated.heightMm, 100);
+assert.deepEqual(JSON.parse(oldCustom.storage.get('match-rx.adaptive-armor-opponent-geometry.v2')),
+  {width_mm:200,height_mm:100});
 
 const nodes = new Proxy({}, {
   get(target, id) {
@@ -85,17 +116,17 @@ vm.runInContext(`
   assert.equal(nodes.armorLegendStrategy.hidden, true);
   assert.equal(nodes.armorLegendHit.hidden, true);
 
-  armorOpponentGeometryCalibration = {widthMm:55,heightMm:135,source:'用户确认的对方装甲板尺寸'};
+  armorOpponentGeometryCalibration = {widthMm:135,heightMm:55,source:'用户确认的对方装甲板尺寸'};
   payload.radar.data.strategy.RadarEnemyBuffStatus.payload.enemy_armor_fortification = {active:true,
-    center_x_mm:27.5, center_y_mm:67.5, radius_mm:10};
+    center_x_mm:67.5, center_y_mm:27.5, radius_mm:10};
   renderAdaptiveArmor(payload);
   assert.match(nodes.armorReinforcementOverlay.innerHTML, /cx="598\.6" cy="598\.05"/);
-  assert.match(nodes.armorRangeNote.textContent, /55 × 135 mm/);
+  assert.match(nodes.armorRangeNote.textContent, /135 × 55 mm/);
 
   armorOpponentGeometryCalibration = null;
   renderAdaptiveArmor(payload);
   assert.equal(nodes.armorReinforcementOverlay.innerHTML, '');
-  assert.equal(nodes.armorOwnCenter.textContent, '(27.5, 67.5) mm');
+  assert.equal(nodes.armorOwnCenter.textContent, '(67.5, 27.5) mm');
   assert.match(nodes.armorRangeNote.textContent, /填写与发送端一致的检测面宽高/);
   assert.match(nodes.armorRangeBadge.textContent, /设置对方检测面尺寸/);
 

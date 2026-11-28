@@ -6,8 +6,9 @@ const ARMOR_PLATE_ART = Object.freeze({
   face: Object.freeze({ x: 103.6, y: 103.6, width: 990, height: 988.9 }),
 });
 const ARMOR_GEOMETRY_STORAGE_KEY = "match-rx.adaptive-armor-geometry.v1";
-const ARMOR_OPPONENT_GEOMETRY_STORAGE_KEY = "match-rx.adaptive-armor-opponent-geometry.v1";
-const ARMOR_OPPONENT_DEFAULT_GEOMETRY = Object.freeze({ widthMm: 55, heightMm: 135, source: "用户确认的对方装甲板尺寸" });
+const ARMOR_OPPONENT_GEOMETRY_STORAGE_KEY = "match-rx.adaptive-armor-opponent-geometry.v2";
+const ARMOR_OPPONENT_LEGACY_GEOMETRY_STORAGE_KEY = "match-rx.adaptive-armor-opponent-geometry.v1";
+const ARMOR_OPPONENT_DEFAULT_GEOMETRY = Object.freeze({ widthMm: 135, heightMm: 55, source: "用户确认的对方装甲板尺寸" });
 let armorGeometryCalibration = loadArmorGeometryCalibration();
 let armorOpponentGeometryCalibration = loadArmorOpponentGeometryCalibration() || { ...ARMOR_OPPONENT_DEFAULT_GEOMETRY };
 let latestAdaptiveArmorPayload = null;
@@ -1252,10 +1253,26 @@ function loadArmorGeometryCalibration() {
 
 function loadArmorOpponentGeometryCalibration() {
   try {
-    const saved = JSON.parse(localStorage.getItem(ARMOR_OPPONENT_GEOMETRY_STORAGE_KEY) || "null");
-    const widthMm = armorNumber(saved?.width_mm);
-    const heightMm = armorNumber(saved?.height_mm);
-    return widthMm > 0 && heightMm > 0 ? { widthMm, heightMm, source: "发送端检测面尺寸" } : null;
+    const readGeometry = key => {
+      const saved = JSON.parse(localStorage.getItem(key) || "null");
+      const widthMm = armorNumber(saved?.width_mm);
+      const heightMm = armorNumber(saved?.height_mm);
+      return widthMm > 0 && heightMm > 0 ? { widthMm, heightMm, source: "发送端检测面尺寸" } : null;
+    };
+    const current = readGeometry(ARMOR_OPPONENT_GEOMETRY_STORAGE_KEY);
+    if (current) return current;
+
+    const legacy = readGeometry(ARMOR_OPPONENT_LEGACY_GEOMETRY_STORAGE_KEY);
+    if (!legacy || (legacy.widthMm === 55 && legacy.heightMm === 135)) return null;
+    try {
+      localStorage.setItem(ARMOR_OPPONENT_GEOMETRY_STORAGE_KEY, JSON.stringify({
+        width_mm: legacy.widthMm,
+        height_mm: legacy.heightMm,
+      }));
+    } catch {
+      // Use the migrated value for this session even if storage is unavailable.
+    }
+    return legacy;
   } catch {
     return null;
   }
