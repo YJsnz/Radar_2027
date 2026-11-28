@@ -7,8 +7,9 @@ const ARMOR_PLATE_ART = Object.freeze({
 });
 const ARMOR_GEOMETRY_STORAGE_KEY = "match-rx.adaptive-armor-geometry.v1";
 const ARMOR_OPPONENT_GEOMETRY_STORAGE_KEY = "match-rx.adaptive-armor-opponent-geometry.v1";
+const ARMOR_OPPONENT_DEFAULT_GEOMETRY = Object.freeze({ widthMm: 55, heightMm: 135, source: "用户确认的对方装甲板尺寸" });
 let armorGeometryCalibration = loadArmorGeometryCalibration();
-let armorOpponentGeometryCalibration = loadArmorOpponentGeometryCalibration();
+let armorOpponentGeometryCalibration = loadArmorOpponentGeometryCalibration() || { ...ARMOR_OPPONENT_DEFAULT_GEOMETRY };
 let latestAdaptiveArmorPayload = null;
 let armorStrategyDirty = false;
 let armorGeometryDirty = false;
@@ -2135,7 +2136,7 @@ if (armorGeometryCalibration) {
 if (armorOpponentGeometryCalibration) {
   $("armorOpponentPlateWidthMm").value = String(armorOpponentGeometryCalibration.widthMm);
   $("armorOpponentPlateHeightMm").value = String(armorOpponentGeometryCalibration.heightMm);
-  $("armorOpponentGeometryStatus").textContent = `已载入发送端检测面尺寸：${armorOpponentGeometryCalibration.widthMm} × ${armorOpponentGeometryCalibration.heightMm} mm`;
+  $("armorOpponentGeometryStatus").textContent = `当前对方检测面尺寸（${armorOpponentGeometryCalibration.source}）：${armorOpponentGeometryCalibration.widthMm} × ${armorOpponentGeometryCalibration.heightMm} mm`;
 }
 async function saveArmorConfiguration(updates) {
   const result = await apiPost("/api/adaptive-armor/config", updates);

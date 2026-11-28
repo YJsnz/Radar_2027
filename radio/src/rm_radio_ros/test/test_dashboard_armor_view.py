@@ -22,6 +22,7 @@ assert.ok(toggleStart >= 0 && toggleEnd > toggleStart, 'opponent toggle must re-
 assert.match(html, /id="armorShowOpponent" type="checkbox" aria-label="打开后显示对方 0x0A05 加固区"\s*\/>/);
 assert.doesNotMatch(html.match(/<input id="armorShowOpponent"[^>]*>/)?.[0] || '', /checked/);
 assert.match(css, /\.armor-damage-legend \[hidden\] \{ display: none; \}/);
+assert.match(source, /ARMOR_OPPONENT_DEFAULT_GEOMETRY = Object\.freeze\(\{ widthMm: 55, heightMm: 135/);
 
 const nodes = new Proxy({}, {
   get(target, id) {
@@ -84,10 +85,17 @@ vm.runInContext(`
   assert.equal(nodes.armorLegendStrategy.hidden, true);
   assert.equal(nodes.armorLegendHit.hidden, true);
 
+  armorOpponentGeometryCalibration = {widthMm:55,heightMm:135,source:'用户确认的对方装甲板尺寸'};
+  payload.radar.data.strategy.RadarEnemyBuffStatus.payload.enemy_armor_fortification = {active:true,
+    center_x_mm:27.5, center_y_mm:67.5, radius_mm:10};
+  renderAdaptiveArmor(payload);
+  assert.match(nodes.armorReinforcementOverlay.innerHTML, /cx="598\.6" cy="598\.05"/);
+  assert.match(nodes.armorRangeNote.textContent, /55 × 135 mm/);
+
   armorOpponentGeometryCalibration = null;
   renderAdaptiveArmor(payload);
   assert.equal(nodes.armorReinforcementOverlay.innerHTML, '');
-  assert.equal(nodes.armorOwnCenter.textContent, '(70, 80) mm');
+  assert.equal(nodes.armorOwnCenter.textContent, '(27.5, 67.5) mm');
   assert.match(nodes.armorRangeNote.textContent, /填写与发送端一致的检测面宽高/);
   assert.match(nodes.armorRangeBadge.textContent, /设置对方检测面尺寸/);
 
