@@ -265,7 +265,9 @@ button.danger { color: #fff; background: var(--bad); border-color: var(--bad); }
 .armor-plate-overlay { overflow: hidden; pointer-events: none; }
 .armor-detection-face-outline { fill: rgba(94, 218, 192, .035); stroke: rgba(113, 244, 213, .92); stroke-width: 3; stroke-dasharray: 10 7; }
 .armor-reinforcement-ellipse { fill: rgba(140, 92, 197, .48); stroke: #d5adff; stroke-width: 5; vector-effect: non-scaling-stroke; }
+.armor-opponent-reinforcement-ellipse { fill: rgba(207, 91, 67, .32); stroke: #f07755; stroke-width: 5; stroke-dasharray: 10 6; vector-effect: non-scaling-stroke; }
 .armor-reinforcement-center { fill: #fff; stroke: #674090; stroke-width: 4; vector-effect: non-scaling-stroke; }
+.armor-opponent-reinforcement-center { fill: #fff; stroke: #b74632; stroke-width: 4; vector-effect: non-scaling-stroke; }
 .armor-reinforcement-cross { fill: none; stroke: #fff; stroke-width: 4; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .armor-strategy-controls { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin: 4px 0 12px; }
 .armor-strategy-controls > label:first-child, .armor-strategy-controls > select, .armor-strategy-controls > p { grid-column: 1 / -1; }
@@ -283,11 +285,15 @@ button.danger { color: #fff; background: var(--bad); border-color: var(--bad); }
 .armor-current-center span { color: var(--muted); font-size: 10px; }
 .armor-current-center strong { min-width: 0; overflow-wrap: anywhere; font-size: 12px; font-variant-numeric: tabular-nums; }
 .armor-map-figure figcaption { margin-top: 3px; color: var(--muted); font-size: 10px; line-height: 1.45; }
-.armor-geometry-controls { display: flex; width: 100%; align-items: end; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-.armor-geometry-controls label { display: grid; min-width: 120px; grid-template-columns: 1fr auto; align-items: center; gap: 5px; color: var(--muted); font-size: 11px; }
-.armor-geometry-controls label span { color: var(--muted); }
-.armor-geometry-controls input { grid-column: 1 / -1; width: 100%; min-height: 34px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; color: var(--text); background: var(--panel-soft); font: inherit; font-variant-numeric: tabular-nums; }
-.armor-geometry-controls button { min-height: 34px; padding: 6px 11px; }
+.armor-geometry-controls, .armor-opponent-geometry-controls { display: flex; width: 100%; align-items: end; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.armor-geometry-controls label, .armor-opponent-geometry-controls label { display: grid; min-width: 120px; grid-template-columns: 1fr auto; align-items: center; gap: 5px; color: var(--muted); font-size: 11px; }
+.armor-geometry-controls label span, .armor-opponent-geometry-controls label span { color: var(--muted); }
+.armor-geometry-controls input:not([type="checkbox"]), .armor-opponent-geometry-controls input { grid-column: 1 / -1; width: 100%; min-height: 34px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; color: var(--text); background: var(--panel-soft); font: inherit; font-variant-numeric: tabular-nums; }
+.armor-geometry-controls button, .armor-opponent-geometry-controls button { min-height: 34px; padding: 6px 11px; }
+.armor-opponent-geometry-controls { align-items: end; border-top: 1px solid var(--line-soft); padding-top: 10px; }
+.armor-opponent-geometry-heading { display: grid; flex: 1 0 100%; gap: 3px; }
+.armor-opponent-geometry-heading strong { font-size: 11px; }
+.armor-opponent-geometry-heading span { color: var(--muted); font-size: 10px; }
 .armor-geometry-controls .armor-auto-request input { width: auto; min-height: 0; grid-column: auto; }
 .armor-geometry-status { align-self: center; color: var(--muted); font-size: 11px; line-height: 1.4; }
 .armor-geometry-details { margin-top: 9px; border-top: 1px solid var(--line-soft); padding-top: 8px; }
@@ -300,6 +306,7 @@ button.danger { color: #fff; background: var(--bad); border-color: var(--bad); }
 .armor-result small { margin-top: 4px; font-size: 10px; }
 .armor-damage-legend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 10px; color: var(--muted); font-size: 11px; }
 .armor-damage-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.armor-damage-legend [hidden] { display: none; }
 .armor-damage-legend i { width: 10px; height: 10px; border-radius: 50%; }
 .armor-damage-legend i.reinforced { background: #7748a8; }
 .armor-damage-legend i.unreinforced { background: #d98154; }
@@ -570,6 +577,13 @@ button.danger { color: #fff; background: var(--bad); border-color: var(--bad); }
 }
 .panel-head h2 { font-size: 14px; }
 .muted { color: var(--muted); font-size: 12px; }
+.armor-preview-head-controls { display: flex; flex: 0 0 auto; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.armor-view-toggle { display: inline-flex; align-items: center; gap: 7px; color: var(--text); font-size: 11px; white-space: nowrap; cursor: pointer; }
+.armor-view-toggle input { position: relative; appearance: none; width: 32px; min-width: 32px; height: 18px; min-height: 18px; margin: 0; border: 0; border-radius: 999px; background: #aab3bc; cursor: pointer; transition: background .16s ease; }
+.armor-view-toggle input::after { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .2); content: ""; transition: transform .16s ease; }
+.armor-view-toggle input:checked { background: #c85a45; }
+.armor-view-toggle input:checked::after { transform: translateX(14px); }
+.armor-view-toggle input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* ---------- Spectrum ---------- */
 .spectrum-panel {

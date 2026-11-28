@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>SharkRadio 比赛接收台</title>
-    <link rel="stylesheet" href="/styles.css?v=rx-20261113-map2027-v22" />
+    <link rel="stylesheet" href="/styles.css?v=rx-20261128-armor-side-v23" />
   </head>
   <body>
     <header class="app-header">
@@ -282,10 +282,16 @@
         <section class="panel armor-map-panel">
           <div class="panel-head">
             <div>
-              <h2>加固中心与区域预览</h2>
-              <span class="muted">裁判确认的加固范围直接叠加在装甲检测面上</span>
+              <h2 id="armorPreviewTitle">己方加固中心与区域预览</h2>
+              <span id="armorPreviewDescription" class="muted">裁判 0x020E 确认的己方加固范围叠加在装甲检测面上</span>
             </div>
-            <span id="armorRangeBadge" class="badge unknown">等待 0x020E</span>
+            <div class="armor-preview-head-controls">
+              <label class="armor-view-toggle" for="armorShowOpponent" title="开启显示对方 0x0A05；关闭显示己方 0x020E">
+                <input id="armorShowOpponent" type="checkbox" aria-label="打开后显示对方 0x0A05 加固区" />
+                <span>显示对方</span>
+              </label>
+              <span id="armorRangeBadge" class="badge unknown">等待 0x020E</span>
+            </div>
           </div>
           <figure class="armor-map-figure">
             <div class="armor-map-plot">
@@ -307,28 +313,28 @@
               <span class="armor-axis-label armor-axis-x">x</span>
             </div>
             <div class="armor-current-center">
-              <span>当前加固中心</span><strong id="armorOwnCenter">—</strong>
-              <span>加固半径</span><strong id="armorOwnRadius">—</strong>
-              <span>策略建议圆心</span><strong id="armorSuggestedCenter">待尺寸确认</strong>
-              <span id="armorCoverageLabel">预计命中覆盖</span><strong id="armorCoverage">—</strong>
+              <span id="armorPreviewCenterLabel">己方加固中心</span><strong id="armorOwnCenter">—</strong>
+              <span id="armorPreviewRadiusLabel">加固半径</span><strong id="armorOwnRadius">—</strong>
+              <span>己方策略建议圆心</span><strong id="armorSuggestedCenter">待尺寸确认</strong>
+              <span id="armorCoverageLabel">己方预计命中覆盖</span><strong id="armorCoverage">—</strong>
             </div>
-            <figcaption>坐标原点为检测面左下角，x 向右、y 向上。圆心由固定居中或算法选点策略确定；实际生效范围以裁判 0x020E 回报为准。</figcaption>
+            <figcaption id="armorPreviewCaption">坐标原点为检测面左下角，x 向右、y 向上。圆心由己方策略确定；实际生效范围以裁判 0x020E 回报为准。</figcaption>
           </figure>
           <div class="armor-area-results">
-            <article class="armor-result"><span>裁判确认圆面积</span><strong id="armorCurrentCircleArea">—</strong><small>0x020E 半径 r · πr²</small></article>
+            <article class="armor-result"><span id="armorCircleAreaTitle">己方裁判确认圆面积</span><strong id="armorCurrentCircleArea">—</strong><small id="armorCircleAreaSource">0x020E 半径 r · πr²</small></article>
             <article class="armor-result"><span>规则计算面积</span><strong id="armorCalculatedArea">—</strong><small id="armorCalculatedAreaNote">等待有效双方 η、σ</small></article>
             <article class="armor-result"><span>规则计算半径</span><strong id="armorCalculatedRadius">—</strong><small>r = √(A / π)</small></article>
           </div>
           <div class="armor-damage-legend" aria-label="装甲区域伤害倍率">
             <span><i class="reinforced"></i>已加固 ×0.5</span>
-            <span><i class="algorithm"></i>策略建议</span>
-            <span><i class="hit"></i>来袭受击点</span>
+            <span id="armorLegendStrategy"><i class="algorithm"></i>己方策略建议</span>
+            <span id="armorLegendHit"><i class="hit"></i>己方来袭受击点</span>
             <span><i class="unreinforced"></i>未加固 ×1.5</span>
             <span><i class="default"></i>默认 ×1.0</span>
           </div>
           <p id="armorRangeNote" class="armor-scale-note">等待有效 0x020E 状态和检测面真实尺寸；尺寸缺失时不把毫米值映射成图片像素。</p>
           <details class="armor-geometry-details">
-            <summary>检测面尺寸标定</summary>
+            <summary>检测面尺寸标定（己方 / 对方视图）</summary>
             <div class="armor-geometry-controls">
               <label>检测面宽 <span>mm</span><input id="armorPlateWidthMm" type="number" min="1" max="5000" step="1" inputmode="numeric" placeholder="实际宽度" /></label>
               <label>检测面高 <span>mm</span><input id="armorPlateHeightMm" type="number" min="1" max="5000" step="1" inputmode="numeric" placeholder="实际高度" /></label>
@@ -337,6 +343,16 @@
               <label class="armor-auto-request"><input id="armorGeometryConfirmed" type="checkbox" />已核对实体尺寸与统一坐标</label>
               <button id="armorApplyGeometry" type="button">保存尺寸</button>
               <span id="armorGeometryStatus" class="armor-geometry-status" role="status">请按装甲模块检测面的实测宽高标定。</span>
+            </div>
+            <div class="armor-opponent-geometry-controls">
+              <div class="armor-opponent-geometry-heading">
+                <strong>对方视图检测面尺寸</strong>
+                <span>填写发送端使用的实测宽、高；0x0A05 不包含尺寸。</span>
+              </div>
+              <label>对方检测面宽 <span>mm</span><input id="armorOpponentPlateWidthMm" type="number" min="1" max="5000" step="1" inputmode="numeric" placeholder="发送端宽度" /></label>
+              <label>对方检测面高 <span>mm</span><input id="armorOpponentPlateHeightMm" type="number" min="1" max="5000" step="1" inputmode="numeric" placeholder="发送端高度" /></label>
+              <button id="armorApplyOpponentGeometry" type="button">保存对方尺寸</button>
+              <span id="armorOpponentGeometryStatus" class="armor-geometry-status" role="status">未标定时显示 0x0A05 数值，不将圆映射到装甲图。</span>
             </div>
           </details>
         </section>
@@ -432,6 +448,6 @@
       </div>
     </div>
 
-    <script src="/app.js?v=rx-20261113-map2027-v22"></script>
+    <script src="/app.js?v=rx-20261128-armor-side-v23"></script>
   </body>
 </html>

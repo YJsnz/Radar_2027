@@ -6,7 +6,9 @@ const ARMOR_PLATE_ART = Object.freeze({
   face: Object.freeze({ x: 103.6, y: 103.6, width: 990, height: 988.9 }),
 });
 const ARMOR_GEOMETRY_STORAGE_KEY = "match-rx.adaptive-armor-geometry.v1";
+const ARMOR_OPPONENT_GEOMETRY_STORAGE_KEY = "match-rx.adaptive-armor-opponent-geometry.v1";
 let armorGeometryCalibration = loadArmorGeometryCalibration();
+let armorOpponentGeometryCalibration = loadArmorOpponentGeometryCalibration();
 let latestAdaptiveArmorPayload = null;
 let armorStrategyDirty = false;
 let armorGeometryDirty = false;
@@ -1247,6 +1249,17 @@ function loadArmorGeometryCalibration() {
   }
 }
 
+function loadArmorOpponentGeometryCalibration() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(ARMOR_OPPONENT_GEOMETRY_STORAGE_KEY) || "null");
+    const widthMm = armorNumber(saved?.width_mm);
+    const heightMm = armorNumber(saved?.height_mm);
+    return widthMm > 0 && heightMm > 0 ? { widthMm, heightMm, source: "发送端检测面尺寸" } : null;
+  } catch {
+    return null;
+  }
+}
+
 function resolveArmorGeometry(stats) {
   const statusWidth = armorNumber(stats.plate_width_mm ?? stats.detection_surface_width_mm);
   const statusHeight = armorNumber(stats.plate_height_mm ?? stats.detection_surface_height_mm);
@@ -1298,11 +1311,12 @@ function calculateArmorAreaEstimate(stats, geometry) {
   };
 }
 
-function renderArmorPlateOverlay(own, ownValid, ownActive, geometry) {
+function renderArmorPlateOverlay(own, ownValid, ownActive, geometry, opponent = null) {
+  const isOpponent = opponent !== null;
   const stage = $("armorPlateStage");
   const overlay = $("armorReinforcementOverlay");
   const note = $("armorRangeNote");
-  const geometryStatus = $("armorGeometryStatus");
+  const geometryStatus = $(isOpponent ? "armorOpponentGeometryStatus" : "armorGeometryStatus");
   if (geometry) {
     const faceAspect = ARMOR_PLATE_ART.face.width / ARMOR_PLATE_ART.face.height;
     const imageAspect = ARMOR_PLATE_ART.width / ARMOR_PLATE_ART.height;
@@ -1311,20 +1325,34 @@ function renderArmorPlateOverlay(own, ownValid, ownActive, geometry) {
     geometryStatus.textContent = `${geometry.source}：检测面 ${geometry.widthMm} × ${geometry.heightMm} mm`;
   } else {
     stage.style.aspectRatio = `${ARMOR_PLATE_ART.width} / ${ARMOR_PLATE_ART.height}`;
-    geometryStatus.textContent = "检测面真实宽高未标定；请实测后应用，未标定前不叠加毫米圆。";
+    geometryStatus.textContent = isOpponent
+      ? "对方检测面宽高未设置；请按发送端尺寸保存后映射。"
+      : "检测面真实宽高未标定；请实测后应用，未标定前不叠加毫米圆。";
   }
 
-  const centerX = armorNumber(own.fortify_center_x_mm);
-  const centerY = armorNumber(own.fortify_center_y_mm);
-  const radius = armorNumber(own.fortify_radius_mm);
-  const hasRange = ownValid && ownActive && Number.isFinite(centerX) && Number.isFinite(centerY) && radius > 0;
+  const centerX = armorNumber(isOpponent ? opponent.center_x_mm : own.fortify_center_x_mm);
+  const centerY = armorNumber(isOpponent ? opponent.center_y_mm : own.fortify_center_y_mm);
+  const radius = armorNumber(isOpponent ? opponent.radius_mm : own.fortify_radius_mm);
+  const hasRange = isOpponent
+    ? opponent.seen && opponent.active && Number.isFinite(centerX) && Number.isFinite(centerY) && radius > 0
+    : ownValid && ownActive && Number.isFinite(centerX) && Number.isFinite(centerY) && radius > 0;
   if (!geometry || !hasRange) {
     overlay.innerHTML = "";
-    note.textContent = !geometry
-      ? hasRange
-        ? `裁判已回报圆心 (${centerX}, ${centerY}) mm、半径 ${radius} mm；等待检测面真实宽高，暂不映射到图片。`
-        : "检测面真实尺寸未标定；输入实测宽高后，裁判回报的毫米坐标才会映射到图片。"
-      : ownValid ? "裁判当前未报告生效加固圆。" : "等待有效 0x020E 状态。";
+    if (isOpponent) {
+      note.textContent = !opponent.seen
+        ? "等待有效 0x0A05 信息波状态。"
+        : hasRange
+          ? `对方 0x0A05 已回报圆心 (${centerX}, ${centerY}) mm、半径 ${radius} mm；请填写与发送端一致的检测面宽高后映射。`
+          : opponent.inactive
+            ? "0x0A05 已报告对方当前没有生效加固圆。"
+            : "0x0A05 加固字段异常，暂不绘制对方范围。";
+    } else {
+      note.textContent = !geometry
+        ? hasRange
+          ? `裁判已回报圆心 (${centerX}, ${centerY}) mm、半径 ${radius} mm；等待检测面真实宽高，暂不映射到图片。`
+          : "检测面真实尺寸未标定；输入实测宽高后，裁判回报的毫米坐标才会映射到图片。"
+        : ownValid ? "裁判当前未报告生效加固圆。" : "等待有效 0x020E 状态。";
+    }
     return;
   }
 
@@ -1334,16 +1362,19 @@ function renderArmorPlateOverlay(own, ownValid, ownActive, geometry) {
   const rx = radius / geometry.widthMm * face.width;
   const ry = radius / geometry.heightMm * face.height;
   const crossRadius = 12;
+  const ellipseClass = isOpponent ? "armor-opponent-reinforcement-ellipse" : "armor-reinforcement-ellipse";
+  const centerClass = isOpponent ? "armor-opponent-reinforcement-center" : "armor-reinforcement-center";
   overlay.innerHTML = `
-    <ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" class="armor-reinforcement-ellipse" />
+    <ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" class="${ellipseClass}" />
     <path d="M ${cx - crossRadius} ${cy} H ${cx + crossRadius} M ${cx} ${cy - crossRadius} V ${cy + crossRadius}" class="armor-reinforcement-cross" />
-    <circle cx="${cx}" cy="${cy}" r="7" class="armor-reinforcement-center" />`;
+    <circle cx="${cx}" cy="${cy}" r="7" class="${centerClass}" />`;
   const clipped = centerX - radius < 0 || centerY - radius < 0
     || centerX + radius > geometry.widthMm || centerY + radius > geometry.heightMm;
-  note.textContent = `${geometry.source}尺寸 ${geometry.widthMm} × ${geometry.heightMm} mm · 圆心 (${centerX}, ${centerY}) mm · 半径 ${radius} mm${clipped ? " · 超出检测面部分已裁切显示" : ""}`;
+  const sideSource = isOpponent ? "对方公开加固区 0x0A05" : "己方裁判确认区 0x020E";
+  note.textContent = `${sideSource} · ${geometry.source} ${geometry.widthMm} × ${geometry.heightMm} mm · 圆心 (${centerX}, ${centerY}) mm · 半径 ${radius} mm${clipped ? " · 超出检测面部分已裁切显示" : ""}`;
 }
 
-function renderArmorStrategy(stats, geometry, payload) {
+function renderArmorStrategy(stats, geometry, payload, showOwnOverlays = true) {
   const age = Date.now() / 1000 - armorNumber(stats.timestamp);
   const fresh = stats.schema === "shark.radar.adaptive_armor.v1" && age >= -0.5 && age <= 4;
   const qtSimulation = fresh && stats.origin === "synthetic" && stats.source === "qt-armor-simulator";
@@ -1371,7 +1402,8 @@ function renderArmorStrategy(stats, geometry, payload) {
   const sourceLabel = { synthetic: "合成数据 · 仅预览", replay: "离线回放 · 仅预览", live: "实时适配器输入" }[stats.origin] || "等待真实命中事件";
   if (!armorStrategyDirty) $("armorStrategyNote").textContent = `${config.mode === "adaptive_coverage" ? "按近期受击分布选择覆盖最多的位置" : "固定使用检测面几何中心"}；${sourceLabel}。${qtSimulation ? "临时配置由 Qt 模拟工具管理，结束模拟后恢复。" : "切换和保存策略本身不会消耗机会。"}`;
   $("armorCoverage").textContent = Number.isFinite(armorNumber(proposal.coverage)) ? `${(proposal.coverage * 100).toFixed(1)}%` : "等待独立验证样本";
-  $("armorCoverageLabel").textContent = stats.weight_basis === "baseline_damage" ? "预计伤害覆盖" : "预计命中覆盖";
+  const coverageLabel = stats.weight_basis === "baseline_damage" ? "预计伤害覆盖" : "预计命中覆盖";
+  $("armorCoverageLabel").textContent = showOwnOverlays ? coverageLabel : `己方${coverageLabel}（策略统计）`;
   $("armorCoverageLower").textContent = Number.isFinite(armorNumber(proposal.coverage_lower)) ? `${(proposal.coverage_lower * 100).toFixed(1)}% · ${proposal.validation_blocks} 个时间块` : "—";
   $("armorExpectedDamage").textContent = Number.isFinite(armorNumber(proposal.expected_damage_multiplier)) ? `${Number(proposal.expected_damage_multiplier).toFixed(2)} × ${stats.weight_basis === "baseline_damage" ? "默认伤害" : "每发等权估计"}` : "—";
   $("armorReceivedCount").textContent = fresh && stats.own_received_hit_count != null ? String(stats.own_received_hit_count) : "—";
@@ -1383,7 +1415,7 @@ function renderArmorStrategy(stats, geometry, payload) {
     : relativeFallback ? "检测面中心（50%, 50%） · 待毫米尺寸" : "等待有效算法建议";
   const { face } = ARMOR_PLATE_ART;
   let drawing = "";
-  if (Number.isFinite(x) && Number.isFinite(y) && x >= 0 && x <= 1 && y >= 0 && y <= 1) {
+  if (showOwnOverlays && Number.isFinite(x) && Number.isFinite(y) && x >= 0 && x <= 1 && y >= 0 && y <= 1) {
     const cx = face.x + x * face.width;
     const cy = face.y + (1-y) * face.height;
     if (geometry && stats.plate_width_mm === geometry.widthMm && stats.plate_height_mm === geometry.heightMm && proposal.radius_mm > 0) {
@@ -1392,7 +1424,7 @@ function renderArmorStrategy(stats, geometry, payload) {
     drawing += `<circle cx="${cx}" cy="${cy}" r="11" class="armor-algorithm-center" />`;
   }
   $("armorAlgorithmOverlay").innerHTML = drawing;
-  $("armorHitPointsOverlay").innerHTML = fresh && geometry && Array.isArray(stats.hit_points)
+  $("armorHitPointsOverlay").innerHTML = showOwnOverlays && fresh && geometry && Array.isArray(stats.hit_points)
     ? stats.hit_points.slice(-160).map((p) => {
       const px = armorNumber(p.x_mm), py = armorNumber(p.y_mm);
       if (!(px >= 0 && py >= 0 && px <= geometry.widthMm && py <= geometry.heightMm)) return "";
@@ -1411,6 +1443,7 @@ function renderArmorStrategy(stats, geometry, payload) {
 
 function renderAdaptiveArmor(payload) {
   latestAdaptiveArmorPayload = payload || {};
+  const showOpponent = $("armorShowOpponent").checked === true;
   const integrationEntry = payload?.radar || get(state.latest, ["radar"], {});
   const fusion = integrationEntry?.data || {};
   const strategy = fusion.strategy || {};
@@ -1434,8 +1467,31 @@ function renderAdaptiveArmor(payload) {
   const areaEstimate = calculateArmorAreaEstimate(armorStats, plateGeometry);
   const enemySeen = Object.keys(enemyEntry).length > 0 && Object.keys(enemyArmor).length > 0;
   const enemyRadius = Number(enemyArmor.radius_mm);
-  const enemyActive = enemySeen && enemyArmor.active === true && Number.isFinite(enemyRadius) && enemyRadius > 0;
+  const enemyCenterX = armorNumber(enemyArmor.center_x_mm);
+  const enemyCenterY = armorNumber(enemyArmor.center_y_mm);
+  const enemyActive = enemySeen && enemyArmor.active === true && Number.isFinite(enemyCenterX)
+    && Number.isFinite(enemyCenterY) && Number.isFinite(enemyRadius) && enemyRadius > 0;
   const enemyInactive = enemySeen && enemyArmor.active === false && Number.isFinite(enemyRadius) && enemyRadius === 0;
+  const previewGeometry = showOpponent ? armorOpponentGeometryCalibration : plateGeometry;
+  const previewRadius = showOpponent ? enemyRadius : currentRadius;
+  const previewActive = showOpponent ? enemyActive : hasCurrentRange;
+
+  $("armorPreviewTitle").textContent = showOpponent ? "对方公开加固中心与区域预览" : "己方加固中心与区域预览";
+  $("armorPreviewDescription").textContent = showOpponent
+    ? "信息波 0x0A05 的对方加固范围；显示尺寸需与发送端检测面一致"
+    : "裁判 0x020E 确认的己方加固范围叠加在装甲检测面上";
+  $("armorPreviewCenterLabel").textContent = showOpponent ? "对方加固中心" : "己方加固中心";
+  $("armorPreviewRadiusLabel").textContent = showOpponent ? "对方加固半径" : "己方加固半径";
+  $("armorPreviewCaption").textContent = showOpponent
+    ? "对方坐标原点为其装甲检测面左下角，x 向右、y 向上；图中使用与发送端一致的检测面宽高映射 0x0A05 圆。"
+    : "坐标原点为检测面左下角，x 向右、y 向上。圆心由己方策略确定；实际生效范围以裁判 0x020E 回报为准。";
+  $("armorCircleAreaTitle").textContent = showOpponent ? "对方公开加固圆面积" : "己方裁判确认圆面积";
+  $("armorCircleAreaSource").textContent = showOpponent ? "0x0A05 半径 r · πr²" : "0x020E 半径 r · πr²";
+  $("armorLegendStrategy").hidden = showOpponent;
+  $("armorLegendHit").hidden = showOpponent;
+  $("armorPlateOverlay").setAttribute("aria-label", showOpponent
+    ? "装甲检测面和信息波 0x0A05 对方公开加固范围"
+    : "装甲检测面、裁判确认范围和己方策略建议圆心");
 
   $("armorOwnBadge").className = `badge ${ownRadiusMismatch ? "warn" : ownValid ? "ok" : "unknown"}`;
   $("armorOwnBadge").textContent = ownRadiusMismatch ? "加固字段不一致" : ownValid ? "裁判状态有效" : "等待 0x020E";
@@ -1449,12 +1505,27 @@ function renderAdaptiveArmor(payload) {
   $("armorOwnRadius").textContent = ownValid && ownActive && Number.isFinite(Number(own.fortify_radius_mm))
     ? `${Number(own.fortify_radius_mm)} mm`
     : "—";
-  renderArmorPlateOverlay(own, ownValid, ownActive, plateGeometry);
-  $("armorRangeBadge").className = `badge ${hasCurrentRange && plateGeometry ? "ok" : ownRadiusMismatch ? "warn" : hasCurrentRange ? "warn" : "unknown"}`;
-  $("armorRangeBadge").textContent = hasCurrentRange
-    ? plateGeometry ? "裁判已确认范围" : "待检测面尺寸标定"
-    : ownRadiusMismatch ? "加固字段不一致" : ownValid ? "当前无生效圆" : "等待 0x020E";
-  const currentCircleArea = hasCurrentRange ? Math.PI * currentRadius ** 2 : NaN;
+  renderArmorPlateOverlay(own, ownValid, ownActive, previewGeometry, showOpponent
+    ? { ...enemyArmor, seen: enemySeen, active: enemyActive, inactive: enemyInactive }
+    : null);
+  if (showOpponent) {
+    $("armorRangeBadge").className = `badge ${enemyActive ? (previewGeometry ? "ok" : "warn") : enemySeen ? "warn" : "unknown"}`;
+    $("armorRangeBadge").textContent = !enemySeen
+      ? "等待 0x0A05"
+      : enemyActive
+        ? previewGeometry ? "对方加固区 · 0x0A05" : "待设置对方检测面尺寸"
+        : enemyInactive ? "对方当前无生效圆" : "0x0A05 字段异常";
+  } else {
+    $("armorRangeBadge").className = `badge ${hasCurrentRange && plateGeometry ? "ok" : ownRadiusMismatch ? "warn" : hasCurrentRange ? "warn" : "unknown"}`;
+    $("armorRangeBadge").textContent = hasCurrentRange
+      ? plateGeometry ? "裁判已确认范围" : "待检测面尺寸标定"
+      : ownRadiusMismatch ? "加固字段不一致" : ownValid ? "当前无生效圆" : "等待 0x020E";
+  }
+  $("armorOwnCenter").textContent = previewActive
+    ? armorCenterText(showOpponent ? enemyCenterX : own.fortify_center_x_mm, showOpponent ? enemyCenterY : own.fortify_center_y_mm)
+    : "—";
+  $("armorOwnRadius").textContent = previewActive && Number.isFinite(previewRadius) ? `${previewRadius} mm` : "—";
+  const currentCircleArea = previewActive ? Math.PI * previewRadius ** 2 : NaN;
   $("armorCurrentCircleArea").textContent = Number.isFinite(currentCircleArea)
     ? `${currentCircleArea.toFixed(0)} mm² · ${(currentCircleArea / 100).toFixed(2)} cm²`
     : "—";
@@ -1542,7 +1613,7 @@ function renderAdaptiveArmor(payload) {
       : lastFortifyCommand > 0 && ownValid
         ? "0x020E 尚未报告生效区"
         : "等待 0x020E 裁判回报";
-  renderArmorStrategy(armorStats, plateGeometry, payload);
+  renderArmorStrategy(armorStats, plateGeometry, payload, !showOpponent);
 }
 
 function renderRadarData(payload) {
@@ -2061,6 +2132,11 @@ if (armorGeometryCalibration) {
   $("armorPlateWidthMm").value = String(armorGeometryCalibration.widthMm);
   $("armorPlateHeightMm").value = String(armorGeometryCalibration.heightMm);
 }
+if (armorOpponentGeometryCalibration) {
+  $("armorOpponentPlateWidthMm").value = String(armorOpponentGeometryCalibration.widthMm);
+  $("armorOpponentPlateHeightMm").value = String(armorOpponentGeometryCalibration.heightMm);
+  $("armorOpponentGeometryStatus").textContent = `已载入发送端检测面尺寸：${armorOpponentGeometryCalibration.widthMm} × ${armorOpponentGeometryCalibration.heightMm} mm`;
+}
 async function saveArmorConfiguration(updates) {
   const result = await apiPost("/api/adaptive-armor/config", updates);
   if (state.latest) state.latest.adaptive_armor_config = result.config;
@@ -2073,6 +2149,9 @@ for (const id of ["armorStrategyMode", "armorAutoRequests"]) {
     $("armorStrategyNote").textContent = "策略已修改，点击保存后应用；保存本身不会消耗机会。";
   });
 }
+$("armorShowOpponent").addEventListener("change", () => {
+  renderAdaptiveArmor(latestAdaptiveArmorPayload || state.latest || {});
+});
 $("armorSaveStrategy").addEventListener("click", async () => {
   const button = $("armorSaveStrategy");
   button.disabled = true;
@@ -2120,6 +2199,23 @@ $("armorApplyGeometry").addEventListener("click", async () => {
   }
   renderAdaptiveArmor(latestAdaptiveArmorPayload || state.latest || {});
   if (!storageAvailable) status.textContent = "已应用到当前页面；浏览器禁止本地存储，刷新后需重新标定。";
+});
+$("armorApplyOpponentGeometry").addEventListener("click", () => {
+  const widthMm = armorNumber($("armorOpponentPlateWidthMm").value);
+  const heightMm = armorNumber($("armorOpponentPlateHeightMm").value);
+  const status = $("armorOpponentGeometryStatus");
+  if (!(widthMm >= 1 && widthMm <= 5000 && heightMm >= 1 && heightMm <= 5000)) {
+    status.textContent = "对方检测面宽、高需分别填写 1～5000 mm 的发送端实测值。";
+    return;
+  }
+  armorOpponentGeometryCalibration = { widthMm, heightMm, source: "发送端检测面尺寸" };
+  try {
+    localStorage.setItem(ARMOR_OPPONENT_GEOMETRY_STORAGE_KEY, JSON.stringify({ width_mm: widthMm, height_mm: heightMm }));
+    status.textContent = `已保存发送端检测面尺寸：${widthMm} × ${heightMm} mm`;
+  } catch {
+    status.textContent = `已应用到当前页面：${widthMm} × ${heightMm} mm；浏览器禁止本地存储，刷新后需重填。`;
+  }
+  renderAdaptiveArmor(latestAdaptiveArmorPayload || state.latest || {});
 });
 
 loadRadarMapProfile();
