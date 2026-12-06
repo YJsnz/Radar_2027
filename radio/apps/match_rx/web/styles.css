@@ -1118,7 +1118,7 @@ input:focus, select:focus { outline: 2px solid rgba(29, 95, 159, 0.18); border-c
 .armor-robot-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 8px 0; }
 .armor-robot-controls select { border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; background: var(--panel-soft); color: var(--text); }
 .armor-appearance-note { font-size: 11px; margin: 6px 0 12px; }
-.armor-plate-number { position: absolute; inset: 16% 18% 7%; display: flex; align-items: center; justify-content: center; color: #f4f6f7; font: 800 clamp(80px, 16vw, 290px)/1 Arial, sans-serif; pointer-events: none; }
+.armor-plate-number { position: absolute; inset: 8% 12% 0; display: flex; align-items: center; justify-content: center; color: #f4f6f7; font: 800 96cqh/1 Arial, sans-serif; pointer-events: none; }
 
 .armor-map-plot { container-type: size; }
-.armor-plate-stage { width: min(82%, 600px, calc(88cqh * var(--armor-art-aspect, 1.09))); }
+.armor-plate-stage { container-type: size; width: min(82%, 600px, calc(88cqh * var(--armor-art-aspect, 1.09))); }
