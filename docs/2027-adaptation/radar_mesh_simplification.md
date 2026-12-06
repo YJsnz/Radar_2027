@@ -32,6 +32,7 @@ PLY三角面减少约92.2%。最后一行是同机同相机、1200×800渲染的
 
 - `radar-review.glb`：颜色保留的查看/选点网格，GLTF坐标为米，来自CAD的(X,Z,-Y)/1000。
 - `radar-terrain-cad-mm.ply`：二进制三角网格，装配变换已烘焙，坐标为CAD XYZ毫米。不能直接沿用26赛季PLY的米制或坐标轴。
+- `radar-review-cad-mm-colored.ply`：供CloudCompare/ccViewer查看的颜色及顶点法线版本，CAD XYZ毫米；保留材质边界的独立顶点，不作跨材质焊接。328,518顶点、349,486面，21,298,062字节（约20.3 MiB）。投影用PLY不变。
 - `manifest.json`：模型来源、输出哈希、转换约定、所有删除项及验证数据。
 - `comparison.png`、`full-oblique.png`、`lite-oblique.png`：同相机查看对照。
 
@@ -42,6 +43,16 @@ vision/.venv/bin/python tool/simplify_2027_radar_mesh.py   --output tool/data/ma
 ```
 
 输出目录必须不存在，工具拒绝覆盖。`--preview`需VTK可用的图形/离屏渲染环境；只生成网格可省略该参数。原始STEP无需再次导入。源GLB必须匹配已归档候选点的cad_mesh_sha256，装配路径也必须完全匹配当前81个部件；本工具不适用于任意来源模型。
+
+### ccViewer颜色查看版（2026-12-06）
+
+原投影PLY只有位置和面索引，缺少RGB和法线，因此查看器可能显示统一绿色。单独从颜色GLB生成查看版：
+
+```bash
+vision/.venv/bin/python tool/export_2027_colored_ply.py
+```
+
+默认读取上述本机目录的`radar-review.glb`，写入`radar-review-cad-mm-colored.ply`，拒绝覆盖已有文件；其他路径用`--source`、`--output`指定。将glTF线性材质RGB转换为显示用sRGB，并计算顶点法线；颜色来自CAD材质，不是实地纹理。文件为本地缓存，不加入Git，也不改动原减负清单。已实际生成文件；尚未在ccViewer中打开确认显示效果。
 
 ## 验证及边界
 

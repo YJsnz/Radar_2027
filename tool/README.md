@@ -128,6 +128,8 @@ vision/.venv/bin/python tool/evaluate_2027_projection_models.py
 
 ## 雷达场地模型减负
 
+ccViewer颜色查看版：`vision/.venv/bin/python tool/export_2027_colored_ply.py`，从已有减负GLB生成带RGB和顶点法线的CAD毫米PLY；默认输出`tool/data/map2027/radar-lite-v1-verified/radar-review-cad-mm-colored.ply`，拒绝覆盖。原投影PLY保持不变。
+
 `vision/.venv/bin/python tool/simplify_2027_radar_mesh.py --output tool/data/map2027/radar-lite-v1-rebuilt --preview`
 
 依赖见 `requirements-radar-mesh.txt`；输出目录不能已存在，省略`--preview`可只导出网格。基于已核对GLB和81部件清单按固定版本筛选，输出颜色GLB、CAD毫米PLY和逐部件报告，不修改原始STEP或比赛配置。具体删除范围、单位和验证边界见[减负记录](../docs/2027-adaptation/radar_mesh_simplification.md)。
