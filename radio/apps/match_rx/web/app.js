@@ -1,6 +1,6 @@
 const state = { latest: null, busy: false };
 let activePage = location.hash === "#radio" ? "radio" : location.hash === "#armor" ? "armor" : "radar";
-const ARMOR_PLATE_ART = Object.freeze({
+let ARMOR_PLATE_ART = Object.freeze({
   width: 1197,
   height: 1097,
   face: Object.freeze({ x: 103.6, y: 103.6, width: 990, height: 988.9 }),
@@ -1329,6 +1329,42 @@ function calculateArmorAreaEstimate(stats, geometry) {
   };
 }
 
+function renderArmorAppearance(fusion, serial, showOpponent, geometry) {
+  const robot = ["1", "3", "4", "7"].includes($("armorRobot").value) ? $("armorRobot").value : "1";
+  const large = robot === "1";
+  const ownSide = resolveRadarOwnSide(fusion, serial);
+  const side = showOpponent ? (ownSide === "red" ? "blue" : "red") : ownSide;
+  const label = `${showOpponent ? "对方" : "己方"} · ${side === "red" ? "红方" : "蓝方"} · ${robot === "7" ? "哨兵" : robot + "号"} · ${large ? "大" : "小"}装甲板`;
+  const art = large
+    ? side === "red"
+      ? { width: 1568, height: 1003, face: { x: 150, y: 110, width: 1268, height: 780 } }
+      : { width: 1536, height: 1024, face: { x: 145, y: 110, width: 1246, height: 780 } }
+    : { width: 1310, height: 1201, face: { x: 113, y: 113, width: 1084, height: 1082 } };
+  // Fit the calibrated detection surface without stretching the armor artwork.
+  const face = { ...art.face };
+  if (geometry) {
+    const scale = Math.min(face.width / geometry.widthMm, face.height / geometry.heightMm);
+    const width = geometry.widthMm * scale, height = geometry.heightMm * scale;
+    face.x += (face.width - width) / 2;
+    face.y += (face.height - height) / 2;
+    face.width = width;
+    face.height = height;
+  }
+  ARMOR_PLATE_ART = { ...art, face };
+  const image = $("armorPlateImage");
+  const src = `/assets/armor-${large ? "large" : "small"}-${side}.png`;
+  if (image.getAttribute("src") !== src) image.setAttribute("src", src);
+  image.alt = label + "正视示意图";
+  $("armorAppearanceLabel").textContent = label;
+  $("armorPlateNumber").textContent = large ? "" : robot === "7" ? "哨" : robot;
+  $("armorPlateStage").style.aspectRatio = `${art.width} / ${art.height}`;
+  $("armorPlateStage").style.setProperty("--armor-art-aspect", String(art.width / art.height));
+  $("armorPlateOverlay").setAttribute("viewBox", `0 0 ${art.width} ${art.height}`);
+  for (const id of ["armorDetectionFaceRect", "armorDetectionFaceOutline"]) {
+    for (const key of ["x", "y", "width", "height"]) $(id).setAttribute(key, face[key]);
+  }
+}
+
 function renderArmorPlateOverlay(own, ownValid, ownActive, geometry, opponent = null) {
   const isOpponent = opponent !== null;
   const stage = $("armorPlateStage");
@@ -1336,10 +1372,6 @@ function renderArmorPlateOverlay(own, ownValid, ownActive, geometry, opponent = 
   const note = $("armorRangeNote");
   const geometryStatus = $(isOpponent ? "armorOpponentGeometryStatus" : "armorGeometryStatus");
   if (geometry) {
-    const faceAspect = ARMOR_PLATE_ART.face.width / ARMOR_PLATE_ART.face.height;
-    const imageAspect = ARMOR_PLATE_ART.width / ARMOR_PLATE_ART.height;
-    const imageAspectForPhysicalScale = (geometry.widthMm / geometry.heightMm) / faceAspect * imageAspect;
-    stage.style.aspectRatio = String(imageAspectForPhysicalScale);
     geometryStatus.textContent = `${geometry.source}：检测面 ${geometry.widthMm} × ${geometry.heightMm} mm`;
   } else {
     stage.style.aspectRatio = `${ARMOR_PLATE_ART.width} / ${ARMOR_PLATE_ART.height}`;
@@ -1491,6 +1523,7 @@ function renderAdaptiveArmor(payload) {
     && Number.isFinite(enemyCenterY) && Number.isFinite(enemyRadius) && enemyRadius > 0;
   const enemyInactive = enemySeen && enemyArmor.active === false && Number.isFinite(enemyRadius) && enemyRadius === 0;
   const previewGeometry = showOpponent ? armorOpponentGeometryCalibration : plateGeometry;
+  renderArmorAppearance(fusion, serial, showOpponent, previewGeometry);
   const previewRadius = showOpponent ? enemyRadius : currentRadius;
   const previewActive = showOpponent ? enemyActive : hasCurrentRange;
 
@@ -2170,6 +2203,9 @@ for (const id of ["armorStrategyMode", "armorAutoRequests"]) {
 $("armorShowOpponent").addEventListener("change", () => {
   renderAdaptiveArmor(latestAdaptiveArmorPayload || state.latest || {});
 });
+$("armorRobot").addEventListener("change", () => {
+  renderAdaptiveArmor(latestAdaptiveArmorPayload || state.latest || {});
+});
 $("armorSaveStrategy").addEventListener("click", async () => {
   const button = $("armorSaveStrategy");
   button.disabled = true;
@@ -2237,6 +2273,7 @@ $("armorApplyOpponentGeometry").addEventListener("click", () => {
 });
 
 loadRadarMapProfile();
+renderAdaptiveArmor(state.latest || {});
 refresh();
 if (activePage === "radio") dataTick();
 setActivePage(activePage);

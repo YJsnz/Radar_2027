@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>SharkRadio 比赛接收台</title>
-    <link rel="stylesheet" href="/styles.css?v=rx-20261128-armor-side-v25" />
+    <link rel="stylesheet" href="/styles.css?v=rx-20261206-armor-robots-v26" />
   </head>
   <body>
     <header class="app-header">
@@ -293,17 +293,29 @@
               <span id="armorRangeBadge" class="badge unknown">等待 0x020E</span>
             </div>
           </div>
+          <div class="armor-robot-controls">
+            <label for="armorRobot">机器人</label>
+            <select id="armorRobot" aria-label="选择装甲板机器人">
+              <option value="1">1号 · 大装甲板</option>
+              <option value="3">3号 · 小装甲板</option>
+              <option value="4">4号 · 小装甲板</option>
+              <option value="7">哨兵 · 小装甲板</option>
+            </select>
+            <span id="armorAppearanceLabel" class="muted" aria-live="polite"></span>
+          </div>
+          <p class="armor-appearance-note muted">各机器人共用裁判加固圆；检测面框按当前标定尺寸示意，不代表已确认的大、小板物理映射。</p>
           <figure class="armor-map-figure">
             <div class="armor-map-plot">
               <span class="armor-axis-label armor-axis-y">y</span>
               <div class="armor-plate-art">
                 <div class="armor-plate-stage" id="armorPlateStage">
-                  <img src="/assets/adaptive-armor-plate.png" alt="裁切后的 1 号装甲板正视示例图" />
+                  <img id="armorPlateImage" src="/assets/armor-large-red.png" alt="1号大装甲板正视示意图" />
+                  <span id="armorPlateNumber" class="armor-plate-number" aria-hidden="true"></span>
                   <svg id="armorPlateOverlay" class="armor-plate-overlay" viewBox="0 0 1197 1097" preserveAspectRatio="none" role="img" aria-label="装甲检测面、裁判确认范围和策略建议圆心">
                     <defs>
-                      <clipPath id="armorDetectionFaceClip"><rect x="103.6" y="103.6" width="990" height="988.9" /></clipPath>
+                      <clipPath id="armorDetectionFaceClip"><rect id="armorDetectionFaceRect" x="103.6" y="103.6" width="990" height="988.9" /></clipPath>
                     </defs>
-                    <rect class="armor-detection-face-outline" x="103.6" y="103.6" width="990" height="988.9" />
+                    <rect id="armorDetectionFaceOutline" class="armor-detection-face-outline" x="103.6" y="103.6" width="990" height="988.9" />
                     <g id="armorReinforcementOverlay" clip-path="url(#armorDetectionFaceClip)"></g>
                     <g id="armorHitPointsOverlay" clip-path="url(#armorDetectionFaceClip)"></g>
                     <g id="armorAlgorithmOverlay" clip-path="url(#armorDetectionFaceClip)"></g>
@@ -448,6 +460,6 @@
       </div>
     </div>
 
-    <script src="/app.js?v=rx-20261128-armor-side-v25"></script>
+    <script src="/app.js?v=rx-20261206-armor-robots-v26"></script>
   </body>
 </html>

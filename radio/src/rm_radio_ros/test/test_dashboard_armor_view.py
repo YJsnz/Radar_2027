@@ -60,7 +60,7 @@ const nodes = new Proxy({}, {
     if (typeof id !== 'string') return target[id];
     if (!target[id]) target[id] = {
       textContent: '', innerHTML: '', className: '', value: '', checked: false, hidden: false,
-      disabled: false, style: {}, dataset: {}, parentElement: {setAttribute() {}},
+      disabled: false, style: {setProperty(name, value) { this[name] = value; }}, dataset: {}, getAttribute(name) { return this[name]; }, parentElement: {setAttribute() {}},
       listeners: {}, setAttribute(name, value) { this[name] = value; },
       addEventListener(type, fn) { this.listeners[type] = fn; },
     };
@@ -72,14 +72,16 @@ vm.runInContext(`
   const $ = id => nodes[id];
   const get = (obj, path, fallback) => path.reduce((value, key) => value?.[key], obj) ?? fallback;
   const strategyPayload = (strategy, name) => (strategy?.[name]?.payload) || {};
-  const ARMOR_PLATE_ART = {width:1197, height:1097, face:{x:103.6,y:103.6,width:990,height:988.9}};
+  let ARMOR_PLATE_ART = {width:1197, height:1097, face:{x:103.6,y:103.6,width:990,height:988.9}};
   const state = {latest:{}};
+  const normalizeRadarSide = side => String(side).toLowerCase() === 'blue' ? 'blue' : 'red';
   let armorGeometryCalibration = {widthMm:100,heightMm:100,source:'本机预览尺寸'};
   let armorOpponentGeometryCalibration = {widthMm:200,heightMm:100,source:'发送端检测面尺寸'};
   let latestAdaptiveArmorPayload = null;
   let armorStrategyDirty = false, armorGeometryDirty = false, armorQtSimulationActive = false;
   const document = {activeElement:null};
 `, context);
+vm.runInContext(source.slice(source.indexOf('function resolveRadarOwnSide('), source.indexOf('function updateRadarMapOrientation(')), context);
 vm.runInContext(source.slice(start, end) + source.slice(toggleStart, toggleEnd), context);
 vm.runInContext(`
   const payload = {
@@ -93,7 +95,12 @@ vm.runInContext(`
       mode:'fixed_center', plate_width_mm:100, plate_height_mm:100, hit_points:[{x_mm:10,y_mm:15}],
       proposal:{x_ratio:0.25,y_ratio:0.75}}},
   };
+  nodes.armorRobot.value = '3';
+  payload.radar.data.side_source = 'vision';
+  payload.radar.data.side = 'blue';
   renderAdaptiveArmor(payload);
+  assert.equal(nodes.armorPlateImage.src, '/assets/armor-small-blue.png');
+  assert.equal(nodes.armorPlateNumber.textContent, '3');
   assert.equal(nodes.armorShowOpponent.checked, false);
   assert.equal(nodes.armorPreviewTitle.textContent, '己方加固中心与区域预览');
   assert.equal(nodes.armorOwnCenter.textContent, '(20, 30) mm');
@@ -108,7 +115,7 @@ vm.runInContext(`
   assert.equal(nodes.armorOwnCenter.textContent, '(70, 80) mm');
   assert.equal(nodes.armorOwnRadius.textContent, '15 mm');
   assert.match(nodes.armorReinforcementOverlay.innerHTML, /armor-opponent-reinforcement-ellipse/);
-  assert.match(nodes.armorReinforcementOverlay.innerHTML, /cx="450.1"/);
+  assert.equal(nodes.armorPlateImage.src, '/assets/armor-small-red.png');
   assert.equal(nodes.armorAlgorithmOverlay.innerHTML, '');
   assert.equal(nodes.armorHitPointsOverlay.innerHTML, '');
   assert.match(nodes.armorRangeBadge.textContent, /0x0A05/);
@@ -120,9 +127,28 @@ vm.runInContext(`
   payload.radar.data.strategy.RadarEnemyBuffStatus.payload.enemy_armor_fortification = {active:true,
     center_x_mm:67.5, center_y_mm:27.5, radius_mm:10};
   renderAdaptiveArmor(payload);
-  assert.match(nodes.armorReinforcementOverlay.innerHTML, /cx="598\.6" cy="598\.05"/);
+  assert.match(nodes.armorReinforcementOverlay.innerHTML,
+    new RegExp('cx="' + (ARMOR_PLATE_ART.face.x + ARMOR_PLATE_ART.face.width / 2) + '"'));
   assert.match(nodes.armorRangeNote.textContent, /135 × 55 mm/);
 
+  for (const ownSide of ['red', 'blue']) {
+    payload.radar.data.side = ownSide;
+    for (const opponent of [false, true]) {
+      nodes.armorShowOpponent.checked = opponent;
+      const expectedSide = opponent ? (ownSide === 'red' ? 'blue' : 'red') : ownSide;
+      for (const robot of ['1', '3', '4', '7']) {
+        nodes.armorRobot.value = robot;
+        renderAdaptiveArmor(payload);
+        assert.equal(nodes.armorPlateImage.src,
+          '/assets/armor-' + (robot === '1' ? 'large' : 'small') + '-' + expectedSide + '.png');
+        assert.equal(nodes.armorPlateNumber.textContent, robot === '1' ? '' : robot === '7' ? '哨' : robot);
+        const face = ARMOR_PLATE_ART.face;
+        assert.ok(Math.abs(face.width / face.height - (opponent ? 135 / 55 : 1)) < 1e-9);
+      }
+    }
+  }
+  nodes.armorShowOpponent.checked = true;
+  nodes.armorRobot.value = '3';
   armorOpponentGeometryCalibration = null;
   renderAdaptiveArmor(payload);
   assert.equal(nodes.armorReinforcementOverlay.innerHTML, '');
