@@ -1,0 +1,5 @@
+# Component filtering/export; preview additionally uses VTK and Pillow.
+numpy==1.26.4
+open3d==0.19.0
+vtk>=9.1
+Pillow>=9

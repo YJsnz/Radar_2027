@@ -125,3 +125,9 @@ vision/.venv/bin/python tool/evaluate_2027_projection_models.py
 2026-11-10 使用隔离 ROS 域、临时配置、真实融合节点、Dashboard 及离屏 Qt 按钮验证了接纳、单发/示例发送、统计/圆回传、固定居中、结束恢复、再次开始和正常关闭；原配置文件保持不变，裁判请求话题收到 0 条请求。包含模型、会话清理与联动的 16 项工具测试通过。
 
 浏览器在隔离域 199、端口 8766 上核对网页显示 100 个来袭点和 1 个算法圆：建议中心约 (18,81) mm、半径 11.1 mm，保留“等待裁判状态”，未显示虚构的裁判生效圆；控制台无错误。上述均为合成演示，不是官方受击接口或实机加固联调验收。
+
+## 雷达场地模型减负
+
+`vision/.venv/bin/python tool/simplify_2027_radar_mesh.py --output tool/data/map2027/radar-lite-v1-rebuilt --preview`
+
+依赖见 `requirements-radar-mesh.txt`；输出目录不能已存在，省略`--preview`可只导出网格。基于已核对GLB和81部件清单按固定版本筛选，输出颜色GLB、CAD毫米PLY和逐部件报告，不修改原始STEP或比赛配置。具体删除范围、单位和验证边界见[减负记录](../docs/2027-adaptation/radar_mesh_simplification.md)。

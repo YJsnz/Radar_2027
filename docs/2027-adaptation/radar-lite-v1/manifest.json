@@ -1,0 +1,1023 @@
+{
+  "schema": "ysu.radar.filtered_mesh.v1",
+  "profile": "rmuc2027-v1.0.0-radar-lite1",
+  "source_step_sha256": "a5ad3ede3b7674fc98f2e73b71717216383cb2b4b5dcdbe900c2038918bea8e0",
+  "source_glb_sha256": "9b47501e307b6da1f54be87cfb91c4f9744c9f194cbc37a2964e307b3d8c6d22",
+  "cad_manifest_sha256": "262d53a92835dad1f6c5361e5044e8b890e8bc664b9f28d1f5ef0c991d21fee9",
+  "source_triangles": 4459690,
+  "retained_triangles_before_welding": 349486,
+  "ply_triangles": 348454,
+  "ply_vertices": 171975,
+  "source_bytes": 82795312,
+  "glb_roundtrip_max_coordinate_error_mm": 0.00039300540954911867,
+  "single_load_render_png_seconds": {
+    "full": 0.6998265600000195,
+    "lite": 0.08658415999980207
+  },
+  "retained_components": 37,
+  "removed_components": 44,
+  "landmark_components_retained": [
+    1,
+    2,
+    9,
+    10,
+    11,
+    22,
+    34,
+    46,
+    47,
+    50,
+    51,
+    70,
+    71
+  ],
+  "coordinates": {
+    "radar-review.glb": "metres glTF (X,Z,-Y) from CAD",
+    "radar-terrain-cad-mm.ply": "CAD XYZ millimetres, NOT old 2026 PLY axes/metres"
+  },
+  "cad_to_field_cm": [
+    [
+      -0.10000003038804493,
+      0.0,
+      1400.000720660719
+    ],
+    [
+      0.0,
+      -0.10003427924909694,
+      912.4900489315058
+    ],
+    [
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "limitations": [
+    "component filtering only; no vertex decimation",
+    "not certified traversable terrain",
+    "removed parts no longer available for occlusion checking",
+    "ambiguous component names are not asserted to be energy mechanism"
+  ],
+  "components": [
+    {
+      "component_id": 1,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "战场大地面_带丝印"
+      ],
+      "triangles": 5996,
+      "action": "keep",
+      "reason": "retain_structure_or_unreviewed_component"
+    },
+    {
+      "component_id": 2,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "0_中央高地总装",
+        "0_装配区总装",
+        "Next assembly relationship"
+      ],
+      "triangles": 7082,
+      "action": "keep",
+      "reason": "retain_structure_or_unreviewed_component"
+    },
+    {
+      "component_id": 3,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "0_中央高地总装",
+        "0_装配区总装",
+        "Next assembly relationship",
+        "=>[0:1:1:7]"
+      ],
+      "triangles": 330066,
+      "action": "remove",
+      "reason": "central_assembly_internal_mechanisms"
+    },
+    {
+      "component_id": 4,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "0_中央高地总装",
+        "0_装配区总装",
+        "Next assembly relationship",
+        "=>[0:1:1:8]"
+      ],
+      "triangles": 345580,
+      "action": "remove",
+      "reason": "central_assembly_internal_mechanisms"
+    },
+    {
+      "component_id": 5,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "0_中央高地总装",
+        "0_装配区总装",
+        "Next assembly relationship"
+      ],
+      "triangles": 196950,
+      "action": "remove",
+      "reason": "central_assembly_internal_mechanisms"
+    },
+    {
+      "component_id": 6,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "0_中央高地总装",
+        "0_装配区总装",
+        "Next assembly relationship"
+      ],
+      "triangles": 196950,
+      "action": "remove",
+      "reason": "central_assembly_internal_mechanisms"
+    },
+    {
+      "component_id": 7,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "0_中央高地总装",
+        "0_装配区总装",
+        "Next assembly relationship"
+      ],
+      "triangles": 208,
+      "action": "keep",
+      "reason": "retain_structure_or_unreviewed_component"
+    },
+    {
+      "component_id": 8,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "0_中央高地总装",
+        "0_装配区总装",
+        "Next assembly relationship"
+      ],
+      "triangles": 208,
+      "action": "keep",
+      "reason": "retain_structure_or_unreviewed_component"
+    },
+    {
+      "component_id": 9,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "0_中央高地总装",
+        "中央高地_地面带丝印"
+      ],
+      "triangles": 7046,
+      "action": "keep",
+      "reason": "retain_structure_or_unreviewed_component"
+    },
+    {
+      "component_id": 10,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "0_中央高地总装",
+        "中央高地_侧边隧道挡边"
+      ],
+      "triangles": 1334,
+      "action": "keep",
+      "reason": "retain_structure_or_unreviewed_component"
+    },
+    {
+      "component_id": 11,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "0_中央高地总装",
+        "中央高地_侧边隧道挡边_红"
+      ],
+      "triangles": 1334,
+      "action": "keep",
+      "reason": "retain_structure_or_unreviewed_component"
+    },
+    {
+      "component_id": 12,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "0_中央高地总装",
+        "Next assembly relationship"
+      ],
+      "triangles": 72,
+      "action": "keep",
+      "reason": "retain_structure_or_unreviewed_component"
+    },
+    {
+      "component_id": 13,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "0_中央高地总装",
+        "Next assembly relationship"
+      ],
+      "triangles": 72,
+      "action": "keep",
+      "reason": "retain_structure_or_unreviewed_component"
+    },
+    {
+      "component_id": 14,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "0_中央高地总装",
+        "Next assembly relationship",
+        "=>[0:1:1:16]"
+      ],
+      "triangles": 235030,
+      "action": "remove",
+      "reason": "central_tall_detailed_assemblies"
+    },
+    {
+      "component_id": 15,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "0_中央高地总装",
+        "Next assembly relationship",
+        "=>[0:1:1:17]"
+      ],
+      "triangles": 69167,
+      "action": "remove",
+      "reason": "central_tall_detailed_assemblies"
+    },
+    {
+      "component_id": 16,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "0_中央高地总装",
+        "Next assembly relationship",
+        "=>[0:1:1:16]"
+      ],
+      "triangles": 235030,
+      "action": "remove",
+      "reason": "central_tall_detailed_assemblies"
+    },
+    {
+      "component_id": 17,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "0_中央高地总装",
+        "Next assembly relationship",
+        "=>[0:1:1:17]"
+      ],
+      "triangles": 69167,
+      "action": "remove",
+      "reason": "central_tall_detailed_assemblies"
+    },
+    {
+      "component_id": 18,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "0_中央高地总装",
+        "Next assembly relationship"
+      ],
+      "triangles": 1816,
+      "action": "keep",
+      "reason": "retain_structure_or_unreviewed_component"
+    },
+    {
+      "component_id": 19,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "0_中央高地总装",
+        "Next assembly relationship"
+      ],
+      "triangles": 1816,
+      "action": "keep",
+      "reason": "retain_structure_or_unreviewed_component"
+    },
+    {
+      "component_id": 20,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "0_中央高地总装",
+        "Next assembly relationship"
+      ],
+      "triangles": 1312,
+      "action": "keep",
+      "reason": "retain_structure_or_unreviewed_component"
+    },
+    {
+      "component_id": 21,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "0_中央高地总装",
+        "Next assembly relationship"
+      ],
+      "triangles": 1312,
+      "action": "keep",
+      "reason": "retain_structure_or_unreviewed_component"
+    },
+    {
+      "component_id": 22,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "红梯高_制高_发射井",
+        "Next assembly relationship",
+        "梯形高地带丝印_红方"
+      ],
+      "triangles": 5274,
+      "action": "keep",
+      "reason": "retain_structure_or_unreviewed_component"
+    },
+    {
+      "component_id": 23,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "红梯高_制高_发射井",
+        "Next assembly relationship",
+        "制高点_红色_下侧"
+      ],
+      "triangles": 86,
+      "action": "keep",
+      "reason": "retain_structure_or_unreviewed_component"
+    },
+    {
+      "component_id": 24,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "红梯高_制高_发射井",
+        "Next assembly relationship",
+        "制高点_红色_上侧"
+      ],
+      "triangles": 806,
+      "action": "keep",
+      "reason": "retain_structure_or_unreviewed_component"
+    },
+    {
+      "component_id": 25,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "红梯高_制高_发射井",
+        "Next assembly relationship",
+        "1号风机框"
+      ],
+      "triangles": 28,
+      "action": "keep",
+      "reason": "retain_structure_or_unreviewed_component"
+    },
+    {
+      "component_id": 26,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "红梯高_制高_发射井",
+        "Next assembly relationship",
+        "Next assembly relationship"
+      ],
+      "triangles": 30208,
+      "action": "remove",
+      "reason": "small_auxiliary_mechanisms"
+    },
+    {
+      "component_id": 27,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "红梯高_制高_发射井",
+        "Next assembly relationship",
+        "Next assembly relationship"
+      ],
+      "triangles": 30208,
+      "action": "remove",
+      "reason": "small_auxiliary_mechanisms"
+    },
+    {
+      "component_id": 28,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "红梯高_制高_发射井",
+        "红飞镖发射井_木质结构",
+        "飞镖发射井_木制结构"
+      ],
+      "triangles": 692,
+      "action": "keep",
+      "reason": "retain_structure_or_unreviewed_component"
+    },
+    {
+      "component_id": 29,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "红梯高_制高_发射井",
+        "红飞镖发射井_木质结构",
+        "Next assembly relationship",
+        "=>[0:1:1:31]"
+      ],
+      "triangles": 381634,
+      "action": "remove",
+      "reason": "dart_equipment_keep_wooden_enclosure"
+    },
+    {
+      "component_id": 30,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "红梯高_制高_发射井",
+        "红飞镖发射井_木质结构",
+        "Next assembly relationship",
+        "=>[0:1:1:32]"
+      ],
+      "triangles": 180497,
+      "action": "remove",
+      "reason": "dart_equipment_keep_wooden_enclosure"
+    },
+    {
+      "component_id": 31,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "红梯高_制高_发射井",
+        "红飞镖发射井_木质结构",
+        "3-V2-202411210001_1"
+      ],
+      "triangles": 1724,
+      "action": "remove",
+      "reason": "dart_equipment_keep_wooden_enclosure"
+    },
+    {
+      "component_id": 32,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "红梯高_制高_发射井",
+        "红飞镖发射井_木质结构",
+        "2-V1-202411210002_1",
+        "=>[0:1:1:35]"
+      ],
+      "triangles": 3048,
+      "action": "remove",
+      "reason": "dart_equipment_keep_wooden_enclosure"
+    },
+    {
+      "component_id": 33,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "红梯高_制高_发射井",
+        "红飞镖发射井_木质结构",
+        "2-V1-202411210002_1",
+        "=>[0:1:1:36]"
+      ],
+      "triangles": 84,
+      "action": "remove",
+      "reason": "dart_equipment_keep_wooden_enclosure"
+    },
+    {
+      "component_id": 34,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "蓝梯高_制高_发射井",
+        "Next assembly relationship",
+        "梯形高地带丝印_蓝方"
+      ],
+      "triangles": 5266,
+      "action": "keep",
+      "reason": "retain_structure_or_unreviewed_component"
+    },
+    {
+      "component_id": 35,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "蓝梯高_制高_发射井",
+        "Next assembly relationship",
+        "制高点_蓝色_下侧"
+      ],
+      "triangles": 86,
+      "action": "keep",
+      "reason": "retain_structure_or_unreviewed_component"
+    },
+    {
+      "component_id": 36,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "蓝梯高_制高_发射井",
+        "Next assembly relationship",
+        "制高点_蓝色_上侧"
+      ],
+      "triangles": 788,
+      "action": "keep",
+      "reason": "retain_structure_or_unreviewed_component"
+    },
+    {
+      "component_id": 37,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "蓝梯高_制高_发射井",
+        "Next assembly relationship",
+        "1号风机框"
+      ],
+      "triangles": 28,
+      "action": "keep",
+      "reason": "retain_structure_or_unreviewed_component"
+    },
+    {
+      "component_id": 38,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "蓝梯高_制高_发射井",
+        "Next assembly relationship",
+        "Next assembly relationship"
+      ],
+      "triangles": 30208,
+      "action": "remove",
+      "reason": "small_auxiliary_mechanisms"
+    },
+    {
+      "component_id": 39,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "蓝梯高_制高_发射井",
+        "Next assembly relationship",
+        "Next assembly relationship"
+      ],
+      "triangles": 30208,
+      "action": "remove",
+      "reason": "small_auxiliary_mechanisms"
+    },
+    {
+      "component_id": 40,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "蓝梯高_制高_发射井",
+        "蓝飞镖发射井_木质结构",
+        "飞镖发射井_木制结构"
+      ],
+      "triangles": 692,
+      "action": "keep",
+      "reason": "retain_structure_or_unreviewed_component"
+    },
+    {
+      "component_id": 41,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "蓝梯高_制高_发射井",
+        "蓝飞镖发射井_木质结构",
+        "Next assembly relationship",
+        "=>[0:1:1:31]"
+      ],
+      "triangles": 381634,
+      "action": "remove",
+      "reason": "dart_equipment_keep_wooden_enclosure"
+    },
+    {
+      "component_id": 42,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "蓝梯高_制高_发射井",
+        "蓝飞镖发射井_木质结构",
+        "Next assembly relationship",
+        "=>[0:1:1:32]"
+      ],
+      "triangles": 180497,
+      "action": "remove",
+      "reason": "dart_equipment_keep_wooden_enclosure"
+    },
+    {
+      "component_id": 43,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "蓝梯高_制高_发射井",
+        "蓝飞镖发射井_木质结构",
+        "3-V2-202411210001_1"
+      ],
+      "triangles": 1724,
+      "action": "remove",
+      "reason": "dart_equipment_keep_wooden_enclosure"
+    },
+    {
+      "component_id": 44,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "蓝梯高_制高_发射井",
+        "蓝飞镖发射井_木质结构",
+        "2-V1-202411210002_1",
+        "=>[0:1:1:35]"
+      ],
+      "triangles": 3048,
+      "action": "remove",
+      "reason": "dart_equipment_keep_wooden_enclosure"
+    },
+    {
+      "component_id": 45,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "蓝梯高_制高_发射井",
+        "蓝飞镖发射井_木质结构",
+        "2-V1-202411210002_1",
+        "=>[0:1:1:36]"
+      ],
+      "triangles": 84,
+      "action": "remove",
+      "reason": "dart_equipment_keep_wooden_enclosure"
+    },
+    {
+      "component_id": 46,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "Next assembly relationship",
+        "公路带丝印_红方",
+        "=>[0:1:1:46]"
+      ],
+      "triangles": 6496,
+      "action": "keep",
+      "reason": "retain_structure_or_unreviewed_component"
+    },
+    {
+      "component_id": 47,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "Next assembly relationship",
+        "公路带丝印_红方",
+        "=>[0:1:1:47]"
+      ],
+      "triangles": 31532,
+      "action": "keep",
+      "reason": "retain_structure_or_unreviewed_component"
+    },
+    {
+      "component_id": 48,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "Next assembly relationship",
+        "Next assembly relationship"
+      ],
+      "triangles": 30208,
+      "action": "remove",
+      "reason": "small_auxiliary_mechanisms"
+    },
+    {
+      "component_id": 49,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "Next assembly relationship",
+        "Next assembly relationship"
+      ],
+      "triangles": 30208,
+      "action": "remove",
+      "reason": "small_auxiliary_mechanisms"
+    },
+    {
+      "component_id": 50,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "Next assembly relationship",
+        "公路带丝印_蓝方",
+        "=>[0:1:1:50]"
+      ],
+      "triangles": 6496,
+      "action": "keep",
+      "reason": "retain_structure_or_unreviewed_component"
+    },
+    {
+      "component_id": 51,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "Next assembly relationship",
+        "公路带丝印_蓝方",
+        "=>[0:1:1:51]"
+      ],
+      "triangles": 31532,
+      "action": "keep",
+      "reason": "retain_structure_or_unreviewed_component"
+    },
+    {
+      "component_id": 52,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "Next assembly relationship",
+        "Next assembly relationship"
+      ],
+      "triangles": 30208,
+      "action": "remove",
+      "reason": "small_auxiliary_mechanisms"
+    },
+    {
+      "component_id": 53,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "Next assembly relationship",
+        "Next assembly relationship"
+      ],
+      "triangles": 30208,
+      "action": "remove",
+      "reason": "small_auxiliary_mechanisms"
+    },
+    {
+      "component_id": 54,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "Next assembly relationship",
+        "资源区_带丝印",
+        "=>[0:1:1:54]"
+      ],
+      "triangles": 95318,
+      "action": "keep",
+      "reason": "retain_structure_or_unreviewed_component"
+    },
+    {
+      "component_id": 55,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "Next assembly relationship",
+        "资源区_带丝印",
+        "=>[0:1:1:55]"
+      ],
+      "triangles": 16692,
+      "action": "keep",
+      "reason": "retain_structure_or_unreviewed_component"
+    },
+    {
+      "component_id": 56,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "Next assembly relationship",
+        "Next assembly relationship"
+      ],
+      "triangles": 23268,
+      "action": "remove",
+      "reason": "resource_internal_small_mechanisms"
+    },
+    {
+      "component_id": 57,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "Next assembly relationship",
+        "Next assembly relationship"
+      ],
+      "triangles": 23268,
+      "action": "remove",
+      "reason": "resource_internal_small_mechanisms"
+    },
+    {
+      "component_id": 58,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "Next assembly relationship",
+        "Next assembly relationship"
+      ],
+      "triangles": 23268,
+      "action": "remove",
+      "reason": "resource_internal_small_mechanisms"
+    },
+    {
+      "component_id": 59,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "Next assembly relationship",
+        "Next assembly relationship"
+      ],
+      "triangles": 23268,
+      "action": "remove",
+      "reason": "resource_internal_small_mechanisms"
+    },
+    {
+      "component_id": 60,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "Next assembly relationship",
+        "Next assembly relationship"
+      ],
+      "triangles": 23268,
+      "action": "remove",
+      "reason": "resource_internal_small_mechanisms"
+    },
+    {
+      "component_id": 61,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "Next assembly relationship",
+        "Next assembly relationship"
+      ],
+      "triangles": 23268,
+      "action": "remove",
+      "reason": "resource_internal_small_mechanisms"
+    },
+    {
+      "component_id": 62,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "Next assembly relationship",
+        "资源区_带丝印",
+        "=>[0:1:1:54]"
+      ],
+      "triangles": 95318,
+      "action": "keep",
+      "reason": "retain_structure_or_unreviewed_component"
+    },
+    {
+      "component_id": 63,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "Next assembly relationship",
+        "资源区_带丝印",
+        "=>[0:1:1:55]"
+      ],
+      "triangles": 16692,
+      "action": "keep",
+      "reason": "retain_structure_or_unreviewed_component"
+    },
+    {
+      "component_id": 64,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "Next assembly relationship",
+        "Next assembly relationship"
+      ],
+      "triangles": 23268,
+      "action": "remove",
+      "reason": "resource_internal_small_mechanisms"
+    },
+    {
+      "component_id": 65,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "Next assembly relationship",
+        "Next assembly relationship"
+      ],
+      "triangles": 23268,
+      "action": "remove",
+      "reason": "resource_internal_small_mechanisms"
+    },
+    {
+      "component_id": 66,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "Next assembly relationship",
+        "Next assembly relationship"
+      ],
+      "triangles": 23268,
+      "action": "remove",
+      "reason": "resource_internal_small_mechanisms"
+    },
+    {
+      "component_id": 67,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "Next assembly relationship",
+        "Next assembly relationship"
+      ],
+      "triangles": 23268,
+      "action": "remove",
+      "reason": "resource_internal_small_mechanisms"
+    },
+    {
+      "component_id": 68,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "Next assembly relationship",
+        "Next assembly relationship"
+      ],
+      "triangles": 23268,
+      "action": "remove",
+      "reason": "resource_internal_small_mechanisms"
+    },
+    {
+      "component_id": 69,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "Next assembly relationship",
+        "Next assembly relationship"
+      ],
+      "triangles": 23268,
+      "action": "remove",
+      "reason": "resource_internal_small_mechanisms"
+    },
+    {
+      "component_id": 70,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "Next assembly relationship",
+        "堡垒_新"
+      ],
+      "triangles": 218,
+      "action": "keep",
+      "reason": "retain_structure_or_unreviewed_component"
+    },
+    {
+      "component_id": 71,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "Next assembly relationship",
+        "堡垒_新"
+      ],
+      "triangles": 218,
+      "action": "keep",
+      "reason": "retain_structure_or_unreviewed_component"
+    },
+    {
+      "component_id": 72,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "基地_底座"
+      ],
+      "triangles": 2782,
+      "action": "keep",
+      "reason": "retain_structure_or_unreviewed_component"
+    },
+    {
+      "component_id": 73,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "基地_底座"
+      ],
+      "triangles": 2782,
+      "action": "keep",
+      "reason": "retain_structure_or_unreviewed_component"
+    },
+    {
+      "component_id": 74,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "2号风机框"
+      ],
+      "triangles": 28,
+      "action": "keep",
+      "reason": "retain_structure_or_unreviewed_component"
+    },
+    {
+      "component_id": 75,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "2号风机框"
+      ],
+      "triangles": 28,
+      "action": "keep",
+      "reason": "retain_structure_or_unreviewed_component"
+    },
+    {
+      "component_id": 76,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "Next assembly relationship"
+      ],
+      "triangles": 30208,
+      "action": "remove",
+      "reason": "small_auxiliary_mechanisms"
+    },
+    {
+      "component_id": 77,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "Next assembly relationship"
+      ],
+      "triangles": 30208,
+      "action": "remove",
+      "reason": "small_auxiliary_mechanisms"
+    },
+    {
+      "component_id": 78,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "基地_26_0825",
+        "=>[0:1:1:64]"
+      ],
+      "triangles": 270504,
+      "action": "remove",
+      "reason": "base_upper_equipment_keep_foundation"
+    },
+    {
+      "component_id": 79,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "基地_26_0825",
+        "=>[0:1:1:65]"
+      ],
+      "triangles": 87993,
+      "action": "remove",
+      "reason": "base_upper_equipment_keep_foundation"
+    },
+    {
+      "component_id": 80,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "基地_26_0825",
+        "=>[0:1:1:64]"
+      ],
+      "triangles": 270504,
+      "action": "remove",
+      "reason": "base_upper_equipment_keep_foundation"
+    },
+    {
+      "component_id": 81,
+      "path": [
+        "00_RMUC20270001_ASM",
+        "基地_26_0825",
+        "=>[0:1:1:65]"
+      ],
+      "triangles": 87993,
+      "action": "remove",
+      "reason": "base_upper_equipment_keep_foundation"
+    }
+  ],
+  "files": {
+    "full-oblique.png": {
+      "bytes": 55719,
+      "sha256": "aec8a0a6cce83f4b7b2302254f7badd52a59e98da175e2c256558bc9ce22cbed"
+    },
+    "radar-review.glb": {
+      "bytes": 8204628,
+      "sha256": "935473064b30946ad5fbabd7b0660b4f2c5c6411e2e1749c3a5245859e8a9764"
+    },
+    "radar-terrain-cad-mm.ply": {
+      "bytes": 8657511,
+      "sha256": "5c65f2044c35fc94a6850b87e567a6ae641bcd3461be7b957096f9c7e73ea968"
+    },
+    "lite-oblique.png": {
+      "bytes": 46486,
+      "sha256": "ccab10902978ef7e0fa365b666065095da70e26de90057e32677cd09dccef377"
+    },
+    "comparison.png": {
+      "bytes": 73865,
+      "sha256": "109a6413f22ecca32d6615547c5b57e45f5c3e80f366fc24b462f764d0bd9dc4"
+    }
+  },
+  "elapsed_seconds": 2.93566674099975
+}
