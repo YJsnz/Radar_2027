@@ -56,3 +56,26 @@ OpenCV接口依据：[PnP说明](https://legacy-docs.opencv.org/4.x/d5/d1f/calib
 首个独立子项：离线GLB查看/吸附选点 + 图片按ID配对 + PnP求解 + 重投影叠加 + 独立检查点报告 + 版本化导出。先使用照片，不打开比赛进程、不替换两层矩阵。随后再做选定地形面的投影实验和真实录像对照。
 
 本次完成源模型哈希复算、资产存在性检查、点集几何诊断、当前内参加载缺失确认、理想PnP数值检查和代码阅读；未运行硬件、生产进程或全量测试，未创建交互工具，未完成性能/噪声/实机精度验收。README地图与外参父项保持未勾选。
+
+## 26赛季本地参考工程复核
+
+参考目录：`/home/geqingyu/Code/RM2026-Radar(2026赛季单目相机方案）`，本地HEAD为 `ce39c21`；按用户要求只读查阅，不修改旧工程。以下为本地文件现状，未证明它们与远端HEAD完全一致。
+
+| 文件/入口 | 实际行为 | 2027复用建议 |
+| --- | --- | --- |
+| new_filed_keypoint/new_field_keypoint.py | Open3D VisualizerWithEditing从PLY选择顶点，打印XYZ；输入仍是your_new_model.PLY占位路径 | 复用三维拾取思路，增加版本化点ID、部件来源、导出和确认；不是现成的STEP直接读取器 |
+| interface/core.py:2167 附近 start_calibration | 在图片按顺序选至少6点，硬编码读取transform/keypoint_6.txt，将前N个模型点与像素配对，显示拟合重投影均值 | 用显式ID配对替代隐含顺序；读取新档案和当前内参，补独立检查点、错配审核 |
+| transform/solvepnp.py | PnPSolver从配置读取K/D，求R/t，绘制原点和重投影点 | 结构可参考，不能原样移植求解器，详见下方问题 |
+| transform/ray_renderer.py:69 pixel_to_world | undistortPoints校正像素，K逆矩阵生成相机射线，R转置变换方向，相机中心为-R转置*t，Open3D RaycastingScene求最近网格交点 | 可以复用数学链路，补图像域/模型/单位绑定、有效面过滤、有限性与无交点处理；2027已remap像素应避免重复去畸变 |
+| main_event_loop.py:96 set_calibrated_param | 接收标定R/T，重新建立PixelToWorld并交给跟踪器 | 说明三维投影已在旧工程接入运行，不仅是孤立demo；本次没有启动它或验证实机结果 |
+| tracker/CascadeMatchTracker/detector.py:131 xyxy2pos3d | 以检测框底边中心生成射线；无交点则替换为[0,0,0] | 借鉴入口，改为明确无效测量并跳过，不能让失败落到场地原点 |
+| transform/solidwork2uwb.py | 使用旧模型轴方向及14/7.5等常数，按阵营转换平面坐标 | 2027使用现有清单cad_to_field_cm；不要复制旧坐标轴、原点和米制常数 |
+
+需要明确的旧实现问题：
+
+- PnPSolver类在第42行和第152行两次定义solve，Python实际使用后者，前者的排列搜索/RANSAC逻辑被覆盖。实际路径>=6点调用EPNP，再计算拟合点均值，没有执行前面那个函数的RANSAC/内点精化。后一个solve中点数相等校验及第二段求解位于前面两分支return之后，无法到达。
+- 实际求解器对4/5点直接使用ITERATIVE且不提供初始位姿，不能笼统保证任意非共面4点可用；2027应根据点集/算法约束进行检查。界面虽要求至少6点，类本身仍缺少健全契约。
+- 界面读取keypoint_6.txt的硬编码路径，未使用field.keypoints；换区域赛配置不等于标定点文件也自动切换。当前配置mesh_path仍是RMUC2025_National.PLY，K/D注释说明来自ENTERPRIZE 2025，R/t为演示参数。这些不属于本机2027有效标定数据。
+- 当前只评价参与拟合点的平均像素残差，没有独立世界坐标验收与异常位姿门控；整个模型首交点也不等于目标接地点。
+
+据此修订实施建议：沿用旧工程“模型取点→图片配对→PnP→射线求交”的产品流程和模块划分，复用其计算思路；2027首版无需重新探索整体架构，但需重做模型/内参/坐标档案、明确ID配对、鲁棒求解与无效测量约定。旧工程只读审阅，没有运行相机、GUI、训练或跟踪器，也未进行原代码测试。
