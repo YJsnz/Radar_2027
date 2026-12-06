@@ -131,3 +131,5 @@ vision/.venv/bin/python tool/evaluate_2027_projection_models.py
 `vision/.venv/bin/python tool/simplify_2027_radar_mesh.py --output tool/data/map2027/radar-lite-v1-rebuilt --preview`
 
 依赖见 `requirements-radar-mesh.txt`；输出目录不能已存在，省略`--preview`可只导出网格。基于已核对GLB和81部件清单按固定版本筛选，输出颜色GLB、CAD毫米PLY和逐部件报告，不修改原始STEP或比赛配置。具体删除范围、单位和验证边界见[减负记录](../docs/2027-adaptation/radar_mesh_simplification.md)。
+
+模型调用基准：`OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 vision/.venv/bin/python tool/benchmark_2027_radar_mesh.py --output tool/data/map2027/radar-lite-benchmark-new.json`。默认每模型三个独立进程，输出文件需不存在；方法和本机数据见[查询速度实测](../docs/2027-adaptation/radar_mesh_benchmark.md)。

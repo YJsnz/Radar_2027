@@ -1,0 +1,889 @@
+{
+  "schema": "ysu.radar.mesh_benchmark.v1",
+  "synthetic_only": true,
+  "cpu": "Intel(R) Core(TM) i7-14650HX",
+  "query_threads": 1,
+  "rounds": 3,
+  "source_sha256": {
+    "tool/data/map2027/field.glb": "9b47501e307b6da1f54be87cfb91c4f9744c9f194cbc37a2964e307b3d8c6d22",
+    "tool/data/map2027/radar-lite-v1-verified/radar-review.glb": "935473064b30946ad5fbabd7b0660b4f2c5c6411e2e1749c3a5245859e8a9764",
+    "tool/data/map2027/radar-lite-v1-verified/radar-terrain-cad-mm.ply": "5c65f2044c35fc94a6850b87e567a6ae641bcd3461be7b957096f9c7e73ea968"
+  },
+  "scope": "fresh subprocess per model/round; load includes coordinate conversion; lazy BVH build included in first cast; 20 warmups per batch; measured batches cycle through 4096 seeded pixels with stride 37; synchronous CPU results; no detection, camera, map conversion or GUI",
+  "limitations": "warm filesystem cache; independent model ordering fixed; hit rates differ after removing geometry; RSS includes Python/OpenCV/Open3D; 4096-ray batch repeats the complete pool; no live accuracy or sustained FPS claim",
+  "runs": [
+    {
+      "model": "full_glb",
+      "source_bytes": 82795312,
+      "triangles": 4459690,
+      "load_and_prepare_seconds": 0.34441659200001595,
+      "scene_add_seconds": 0.06360048000033203,
+      "first_cast_4096_seconds": 1.2868441629998415,
+      "peak_process_rss_mib": 1239.4296875,
+      "synthetic_hit_fraction": 0.58154296875,
+      "distortion_values": [
+        -0.07943495283643878,
+        -0.0988808638245413,
+        0.0028053725660394,
+        0.0014484822131562523,
+        0.36837169488832877
+      ],
+      "batches": {
+        "1": {
+          "iterations": 1000,
+          "cast_only": {
+            "median_ms": 0.02579,
+            "p95_ms": 0.02711245,
+            "mean_ms": 0.025951723000000003,
+            "max_ms": 0.042665
+          },
+          "pixel_to_xyz": {
+            "median_ms": 0.0546505,
+            "p95_ms": 0.057614,
+            "mean_ms": 0.055059696000000005,
+            "max_ms": 0.170875
+          }
+        },
+        "8": {
+          "iterations": 200,
+          "cast_only": {
+            "median_ms": 0.026841999999999998,
+            "p95_ms": 0.029360949999999997,
+            "mean_ms": 0.027391069999999997,
+            "max_ms": 0.085169
+          },
+          "pixel_to_xyz": {
+            "median_ms": 0.0571425,
+            "p95_ms": 0.06137849999999999,
+            "mean_ms": 0.058027125,
+            "max_ms": 0.128167
+          }
+        },
+        "32": {
+          "iterations": 200,
+          "cast_only": {
+            "median_ms": 0.033081,
+            "p95_ms": 0.03674054999999999,
+            "mean_ms": 0.03333936,
+            "max_ms": 0.0397
+          },
+          "pixel_to_xyz": {
+            "median_ms": 0.06463050000000001,
+            "p95_ms": 0.06892055,
+            "mean_ms": 0.065206185,
+            "max_ms": 0.110087
+          }
+        },
+        "256": {
+          "iterations": 200,
+          "cast_only": {
+            "median_ms": 0.0634025,
+            "p95_ms": 0.06951724999999999,
+            "mean_ms": 0.064232285,
+            "max_ms": 0.09264
+          },
+          "pixel_to_xyz": {
+            "median_ms": 0.1271925,
+            "p95_ms": 0.13748905,
+            "mean_ms": 0.12840016499999998,
+            "max_ms": 0.234708
+          }
+        },
+        "4096": {
+          "iterations": 200,
+          "cast_only": {
+            "median_ms": 0.8537075000000001,
+            "p95_ms": 0.88153385,
+            "mean_ms": 0.8541223600000001,
+            "max_ms": 0.913893
+          },
+          "pixel_to_xyz": {
+            "median_ms": 1.4279095,
+            "p95_ms": 1.47670075,
+            "mean_ms": 1.430610665,
+            "max_ms": 1.517714
+          }
+        }
+      },
+      "open3d_version": "0.19.0",
+      "opencv_version": "4.8.0",
+      "round": 1
+    },
+    {
+      "model": "lite_glb",
+      "source_bytes": 8204628,
+      "triangles": 349486,
+      "load_and_prepare_seconds": 0.027333986000030563,
+      "scene_add_seconds": 0.0029961669997646823,
+      "first_cast_4096_seconds": 0.0942207690000032,
+      "peak_process_rss_mib": 382.55078125,
+      "synthetic_hit_fraction": 0.57666015625,
+      "distortion_values": [
+        -0.07943495283643878,
+        -0.0988808638245413,
+        0.0028053725660394,
+        0.0014484822131562523,
+        0.36837169488832877
+      ],
+      "batches": {
+        "1": {
+          "iterations": 1000,
+          "cast_only": {
+            "median_ms": 0.0258615,
+            "p95_ms": 0.026999399999999996,
+            "mean_ms": 0.025971400000000002,
+            "max_ms": 0.034509
+          },
+          "pixel_to_xyz": {
+            "median_ms": 0.054237499999999994,
+            "p95_ms": 0.05678275,
+            "mean_ms": 0.054566999000000005,
+            "max_ms": 0.18819
+          }
+        },
+        "8": {
+          "iterations": 200,
+          "cast_only": {
+            "median_ms": 0.0268965,
+            "p95_ms": 0.028417949999999997,
+            "mean_ms": 0.027336270000000003,
+            "max_ms": 0.0879
+          },
+          "pixel_to_xyz": {
+            "median_ms": 0.057177,
+            "p95_ms": 0.06246529999999999,
+            "mean_ms": 0.058435515,
+            "max_ms": 0.195851
+          }
+        },
+        "32": {
+          "iterations": 200,
+          "cast_only": {
+            "median_ms": 0.032832,
+            "p95_ms": 0.034973399999999995,
+            "mean_ms": 0.032892145,
+            "max_ms": 0.037211
+          },
+          "pixel_to_xyz": {
+            "median_ms": 0.06460650000000001,
+            "p95_ms": 0.06884085,
+            "mean_ms": 0.06518528500000001,
+            "max_ms": 0.103359
+          }
+        },
+        "256": {
+          "iterations": 200,
+          "cast_only": {
+            "median_ms": 0.0618505,
+            "p95_ms": 0.06677905,
+            "mean_ms": 0.062531575,
+            "max_ms": 0.098426
+          },
+          "pixel_to_xyz": {
+            "median_ms": 0.125668,
+            "p95_ms": 0.1361326,
+            "mean_ms": 0.12711940000000002,
+            "max_ms": 0.227504
+          }
+        },
+        "4096": {
+          "iterations": 200,
+          "cast_only": {
+            "median_ms": 0.8076030000000001,
+            "p95_ms": 0.8227578,
+            "mean_ms": 0.80526939,
+            "max_ms": 0.934544
+          },
+          "pixel_to_xyz": {
+            "median_ms": 1.3718595,
+            "p95_ms": 1.4196652,
+            "mean_ms": 1.3775041,
+            "max_ms": 1.547548
+          }
+        }
+      },
+      "open3d_version": "0.19.0",
+      "opencv_version": "4.8.0",
+      "round": 1
+    },
+    {
+      "model": "lite_ply",
+      "source_bytes": 8657511,
+      "triangles": 348454,
+      "load_and_prepare_seconds": 0.03789733799976602,
+      "scene_add_seconds": 0.005049126000358228,
+      "first_cast_4096_seconds": 0.09945046600023488,
+      "peak_process_rss_mib": 373.68359375,
+      "synthetic_hit_fraction": 0.57666015625,
+      "distortion_values": [
+        -0.07943495283643878,
+        -0.0988808638245413,
+        0.0028053725660394,
+        0.0014484822131562523,
+        0.36837169488832877
+      ],
+      "batches": {
+        "1": {
+          "iterations": 1000,
+          "cast_only": {
+            "median_ms": 0.0256615,
+            "p95_ms": 0.02667145,
+            "mean_ms": 0.025773079000000004,
+            "max_ms": 0.035296
+          },
+          "pixel_to_xyz": {
+            "median_ms": 0.0541475,
+            "p95_ms": 0.056516699999999996,
+            "mean_ms": 0.054460177,
+            "max_ms": 0.214849
+          }
+        },
+        "8": {
+          "iterations": 200,
+          "cast_only": {
+            "median_ms": 0.0268865,
+            "p95_ms": 0.028996349999999997,
+            "mean_ms": 0.027377574999999998,
+            "max_ms": 0.086832
+          },
+          "pixel_to_xyz": {
+            "median_ms": 0.0576345,
+            "p95_ms": 0.06072655,
+            "mean_ms": 0.058630525,
+            "max_ms": 0.166704
+          }
+        },
+        "32": {
+          "iterations": 200,
+          "cast_only": {
+            "median_ms": 0.0329705,
+            "p95_ms": 0.03502449999999999,
+            "mean_ms": 0.032995195,
+            "max_ms": 0.03852
+          },
+          "pixel_to_xyz": {
+            "median_ms": 0.06467049999999999,
+            "p95_ms": 0.06937399999999999,
+            "mean_ms": 0.06554735,
+            "max_ms": 0.124159
+          }
+        },
+        "256": {
+          "iterations": 200,
+          "cast_only": {
+            "median_ms": 0.061979,
+            "p95_ms": 0.0658358,
+            "mean_ms": 0.062651205,
+            "max_ms": 0.119709
+          },
+          "pixel_to_xyz": {
+            "median_ms": 0.1259635,
+            "p95_ms": 0.1350696,
+            "mean_ms": 0.12775852000000001,
+            "max_ms": 0.323101
+          }
+        },
+        "4096": {
+          "iterations": 200,
+          "cast_only": {
+            "median_ms": 0.8069025,
+            "p95_ms": 0.82213245,
+            "mean_ms": 0.8031697750000001,
+            "max_ms": 0.834164
+          },
+          "pixel_to_xyz": {
+            "median_ms": 1.364176,
+            "p95_ms": 1.40242215,
+            "mean_ms": 1.3688943749999998,
+            "max_ms": 1.575533
+          }
+        }
+      },
+      "open3d_version": "0.19.0",
+      "opencv_version": "4.8.0",
+      "round": 1
+    },
+    {
+      "model": "full_glb",
+      "source_bytes": 82795312,
+      "triangles": 4459690,
+      "load_and_prepare_seconds": 0.3417211989999487,
+      "scene_add_seconds": 0.06435100099997726,
+      "first_cast_4096_seconds": 1.2878554879998774,
+      "peak_process_rss_mib": 1222.87109375,
+      "synthetic_hit_fraction": 0.58154296875,
+      "distortion_values": [
+        -0.07943495283643878,
+        -0.0988808638245413,
+        0.0028053725660394,
+        0.0014484822131562523,
+        0.36837169488832877
+      ],
+      "batches": {
+        "1": {
+          "iterations": 1000,
+          "cast_only": {
+            "median_ms": 0.025552,
+            "p95_ms": 0.026748549999999996,
+            "mean_ms": 0.02569331,
+            "max_ms": 0.039869
+          },
+          "pixel_to_xyz": {
+            "median_ms": 0.0532325,
+            "p95_ms": 0.055827800000000004,
+            "mean_ms": 0.053603482,
+            "max_ms": 0.175786
+          }
+        },
+        "8": {
+          "iterations": 200,
+          "cast_only": {
+            "median_ms": 0.026840000000000003,
+            "p95_ms": 0.029141449999999996,
+            "mean_ms": 0.027029734999999996,
+            "max_ms": 0.039037
+          },
+          "pixel_to_xyz": {
+            "median_ms": 0.056772500000000004,
+            "p95_ms": 0.0617643,
+            "mean_ms": 0.057724935,
+            "max_ms": 0.12457
+          }
+        },
+        "32": {
+          "iterations": 200,
+          "cast_only": {
+            "median_ms": 0.032946,
+            "p95_ms": 0.03621675,
+            "mean_ms": 0.0332606,
+            "max_ms": 0.039943
+          },
+          "pixel_to_xyz": {
+            "median_ms": 0.064315,
+            "p95_ms": 0.06824519999999999,
+            "mean_ms": 0.06489908999999999,
+            "max_ms": 0.104947
+          }
+        },
+        "256": {
+          "iterations": 200,
+          "cast_only": {
+            "median_ms": 0.063774,
+            "p95_ms": 0.06989275,
+            "mean_ms": 0.06425749,
+            "max_ms": 0.099972
+          },
+          "pixel_to_xyz": {
+            "median_ms": 0.127096,
+            "p95_ms": 0.13818735000000001,
+            "mean_ms": 0.128465655,
+            "max_ms": 0.223502
+          }
+        },
+        "4096": {
+          "iterations": 200,
+          "cast_only": {
+            "median_ms": 0.853478,
+            "p95_ms": 0.8789106999999999,
+            "mean_ms": 0.8524521749999999,
+            "max_ms": 0.915685
+          },
+          "pixel_to_xyz": {
+            "median_ms": 1.4203375,
+            "p95_ms": 1.4738552999999999,
+            "mean_ms": 1.4265032300000002,
+            "max_ms": 1.629403
+          }
+        }
+      },
+      "open3d_version": "0.19.0",
+      "opencv_version": "4.8.0",
+      "round": 2
+    },
+    {
+      "model": "lite_glb",
+      "source_bytes": 8204628,
+      "triangles": 349486,
+      "load_and_prepare_seconds": 0.02759367899989229,
+      "scene_add_seconds": 0.002919071000178519,
+      "first_cast_4096_seconds": 0.09496003100002781,
+      "peak_process_rss_mib": 385.26171875,
+      "synthetic_hit_fraction": 0.57666015625,
+      "distortion_values": [
+        -0.07943495283643878,
+        -0.0988808638245413,
+        0.0028053725660394,
+        0.0014484822131562523,
+        0.36837169488832877
+      ],
+      "batches": {
+        "1": {
+          "iterations": 1000,
+          "cast_only": {
+            "median_ms": 0.0255275,
+            "p95_ms": 0.0268421,
+            "mean_ms": 0.025686635000000003,
+            "max_ms": 0.042682
+          },
+          "pixel_to_xyz": {
+            "median_ms": 0.054333,
+            "p95_ms": 0.05710415,
+            "mean_ms": 0.054695116,
+            "max_ms": 0.168186
+          }
+        },
+        "8": {
+          "iterations": 200,
+          "cast_only": {
+            "median_ms": 0.0267875,
+            "p95_ms": 0.0282893,
+            "mean_ms": 0.027160655,
+            "max_ms": 0.082132
+          },
+          "pixel_to_xyz": {
+            "median_ms": 0.058317499999999994,
+            "p95_ms": 0.0613031,
+            "mean_ms": 0.05892887,
+            "max_ms": 0.137998
+          }
+        },
+        "32": {
+          "iterations": 200,
+          "cast_only": {
+            "median_ms": 0.032729499999999995,
+            "p95_ms": 0.0346055,
+            "mean_ms": 0.032717029999999994,
+            "max_ms": 0.038377
+          },
+          "pixel_to_xyz": {
+            "median_ms": 0.06565750000000001,
+            "p95_ms": 0.07028069999999999,
+            "mean_ms": 0.06612659500000001,
+            "max_ms": 0.097069
+          }
+        },
+        "256": {
+          "iterations": 200,
+          "cast_only": {
+            "median_ms": 0.061697,
+            "p95_ms": 0.0664871,
+            "mean_ms": 0.062305685000000006,
+            "max_ms": 0.0836
+          },
+          "pixel_to_xyz": {
+            "median_ms": 0.127156,
+            "p95_ms": 0.13706345,
+            "mean_ms": 0.128227115,
+            "max_ms": 0.190065
+          }
+        },
+        "4096": {
+          "iterations": 200,
+          "cast_only": {
+            "median_ms": 0.8085225,
+            "p95_ms": 0.82526175,
+            "mean_ms": 0.80499572,
+            "max_ms": 0.833526
+          },
+          "pixel_to_xyz": {
+            "median_ms": 1.3619405,
+            "p95_ms": 1.4078327,
+            "mean_ms": 1.36845484,
+            "max_ms": 1.530231
+          }
+        }
+      },
+      "open3d_version": "0.19.0",
+      "opencv_version": "4.8.0",
+      "round": 2
+    },
+    {
+      "model": "lite_ply",
+      "source_bytes": 8657511,
+      "triangles": 348454,
+      "load_and_prepare_seconds": 0.03698425800030236,
+      "scene_add_seconds": 0.005156478000117204,
+      "first_cast_4096_seconds": 0.09924834599996757,
+      "peak_process_rss_mib": 373.2734375,
+      "synthetic_hit_fraction": 0.57666015625,
+      "distortion_values": [
+        -0.07943495283643878,
+        -0.0988808638245413,
+        0.0028053725660394,
+        0.0014484822131562523,
+        0.36837169488832877
+      ],
+      "batches": {
+        "1": {
+          "iterations": 1000,
+          "cast_only": {
+            "median_ms": 0.025661,
+            "p95_ms": 0.026863599999999998,
+            "mean_ms": 0.025785161,
+            "max_ms": 0.037317
+          },
+          "pixel_to_xyz": {
+            "median_ms": 0.053932,
+            "p95_ms": 0.056524,
+            "mean_ms": 0.054295661,
+            "max_ms": 0.186512
+          }
+        },
+        "8": {
+          "iterations": 200,
+          "cast_only": {
+            "median_ms": 0.026785999999999997,
+            "p95_ms": 0.0288183,
+            "mean_ms": 0.02724389,
+            "max_ms": 0.088114
+          },
+          "pixel_to_xyz": {
+            "median_ms": 0.056919,
+            "p95_ms": 0.060027449999999996,
+            "mean_ms": 0.057886950000000006,
+            "max_ms": 0.164843
+          }
+        },
+        "32": {
+          "iterations": 200,
+          "cast_only": {
+            "median_ms": 0.0325875,
+            "p95_ms": 0.035009,
+            "mean_ms": 0.03275807,
+            "max_ms": 0.039293
+          },
+          "pixel_to_xyz": {
+            "median_ms": 0.06407099999999999,
+            "p95_ms": 0.06894284999999999,
+            "mean_ms": 0.06498745,
+            "max_ms": 0.115875
+          }
+        },
+        "256": {
+          "iterations": 200,
+          "cast_only": {
+            "median_ms": 0.062041,
+            "p95_ms": 0.06594965,
+            "mean_ms": 0.062497675,
+            "max_ms": 0.080642
+          },
+          "pixel_to_xyz": {
+            "median_ms": 0.12626749999999998,
+            "p95_ms": 0.1347643,
+            "mean_ms": 0.12735954,
+            "max_ms": 0.208089
+          }
+        },
+        "4096": {
+          "iterations": 200,
+          "cast_only": {
+            "median_ms": 0.807458,
+            "p95_ms": 0.82220335,
+            "mean_ms": 0.80446466,
+            "max_ms": 0.858977
+          },
+          "pixel_to_xyz": {
+            "median_ms": 1.3688120000000001,
+            "p95_ms": 1.40625575,
+            "mean_ms": 1.3719111750000001,
+            "max_ms": 1.461123
+          }
+        }
+      },
+      "open3d_version": "0.19.0",
+      "opencv_version": "4.8.0",
+      "round": 2
+    },
+    {
+      "model": "full_glb",
+      "source_bytes": 82795312,
+      "triangles": 4459690,
+      "load_and_prepare_seconds": 0.34578530799990403,
+      "scene_add_seconds": 0.08062156200003301,
+      "first_cast_4096_seconds": 1.2869270500000312,
+      "peak_process_rss_mib": 1222.91015625,
+      "synthetic_hit_fraction": 0.58154296875,
+      "distortion_values": [
+        -0.07943495283643878,
+        -0.0988808638245413,
+        0.0028053725660394,
+        0.0014484822131562523,
+        0.36837169488832877
+      ],
+      "batches": {
+        "1": {
+          "iterations": 1000,
+          "cast_only": {
+            "median_ms": 0.025898499999999998,
+            "p95_ms": 0.02724115,
+            "mean_ms": 0.026062291,
+            "max_ms": 0.033834
+          },
+          "pixel_to_xyz": {
+            "median_ms": 0.054524,
+            "p95_ms": 0.05773405,
+            "mean_ms": 0.054962365000000006,
+            "max_ms": 0.167469
+          }
+        },
+        "8": {
+          "iterations": 200,
+          "cast_only": {
+            "median_ms": 0.027236,
+            "p95_ms": 0.029259099999999996,
+            "mean_ms": 0.027764685000000004,
+            "max_ms": 0.091142
+          },
+          "pixel_to_xyz": {
+            "median_ms": 0.058103,
+            "p95_ms": 0.06253750000000001,
+            "mean_ms": 0.059124064999999996,
+            "max_ms": 0.159926
+          }
+        },
+        "32": {
+          "iterations": 200,
+          "cast_only": {
+            "median_ms": 0.03338,
+            "p95_ms": 0.037255300000000005,
+            "mean_ms": 0.033638185,
+            "max_ms": 0.040535
+          },
+          "pixel_to_xyz": {
+            "median_ms": 0.06502,
+            "p95_ms": 0.06940305,
+            "mean_ms": 0.065798685,
+            "max_ms": 0.113346
+          }
+        },
+        "256": {
+          "iterations": 200,
+          "cast_only": {
+            "median_ms": 0.063728,
+            "p95_ms": 0.06995429999999998,
+            "mean_ms": 0.064338515,
+            "max_ms": 0.092629
+          },
+          "pixel_to_xyz": {
+            "median_ms": 0.127672,
+            "p95_ms": 0.1388586,
+            "mean_ms": 0.12931295,
+            "max_ms": 0.238713
+          }
+        },
+        "4096": {
+          "iterations": 200,
+          "cast_only": {
+            "median_ms": 0.8554744999999999,
+            "p95_ms": 0.88845285,
+            "mean_ms": 0.8581788800000001,
+            "max_ms": 1.039287
+          },
+          "pixel_to_xyz": {
+            "median_ms": 1.429853,
+            "p95_ms": 1.48570525,
+            "mean_ms": 1.43465803,
+            "max_ms": 1.556638
+          }
+        }
+      },
+      "open3d_version": "0.19.0",
+      "opencv_version": "4.8.0",
+      "round": 3
+    },
+    {
+      "model": "lite_glb",
+      "source_bytes": 8204628,
+      "triangles": 349486,
+      "load_and_prepare_seconds": 0.027454715999738255,
+      "scene_add_seconds": 0.0029887110003983253,
+      "first_cast_4096_seconds": 0.09477179800023805,
+      "peak_process_rss_mib": 386.26953125,
+      "synthetic_hit_fraction": 0.57666015625,
+      "distortion_values": [
+        -0.07943495283643878,
+        -0.0988808638245413,
+        0.0028053725660394,
+        0.0014484822131562523,
+        0.36837169488832877
+      ],
+      "batches": {
+        "1": {
+          "iterations": 1000,
+          "cast_only": {
+            "median_ms": 0.025636,
+            "p95_ms": 0.0266711,
+            "mean_ms": 0.025758682999999997,
+            "max_ms": 0.036502
+          },
+          "pixel_to_xyz": {
+            "median_ms": 0.0537995,
+            "p95_ms": 0.05686795,
+            "mean_ms": 0.05435989,
+            "max_ms": 0.2124
+          }
+        },
+        "8": {
+          "iterations": 200,
+          "cast_only": {
+            "median_ms": 0.02681,
+            "p95_ms": 0.02862495,
+            "mean_ms": 0.027250104999999997,
+            "max_ms": 0.08618
+          },
+          "pixel_to_xyz": {
+            "median_ms": 0.057438,
+            "p95_ms": 0.06104699999999999,
+            "mean_ms": 0.05842074,
+            "max_ms": 0.17082
+          }
+        },
+        "32": {
+          "iterations": 200,
+          "cast_only": {
+            "median_ms": 0.032711500000000004,
+            "p95_ms": 0.03506955,
+            "mean_ms": 0.033210435,
+            "max_ms": 0.120313
+          },
+          "pixel_to_xyz": {
+            "median_ms": 0.0641545,
+            "p95_ms": 0.06804044999999999,
+            "mean_ms": 0.06479858499999999,
+            "max_ms": 0.094338
+          }
+        },
+        "256": {
+          "iterations": 200,
+          "cast_only": {
+            "median_ms": 0.062190999999999996,
+            "p95_ms": 0.0676654,
+            "mean_ms": 0.06286148,
+            "max_ms": 0.091835
+          },
+          "pixel_to_xyz": {
+            "median_ms": 0.12626199999999999,
+            "p95_ms": 0.13645165,
+            "mean_ms": 0.12797835,
+            "max_ms": 0.210407
+          }
+        },
+        "4096": {
+          "iterations": 200,
+          "cast_only": {
+            "median_ms": 0.8057799999999999,
+            "p95_ms": 0.82354815,
+            "mean_ms": 0.8038256250000001,
+            "max_ms": 0.844222
+          },
+          "pixel_to_xyz": {
+            "median_ms": 1.3740744999999999,
+            "p95_ms": 1.4215138,
+            "mean_ms": 1.37991458,
+            "max_ms": 1.554342
+          }
+        }
+      },
+      "open3d_version": "0.19.0",
+      "opencv_version": "4.8.0",
+      "round": 3
+    },
+    {
+      "model": "lite_ply",
+      "source_bytes": 8657511,
+      "triangles": 348454,
+      "load_and_prepare_seconds": 0.037275854000199615,
+      "scene_add_seconds": 0.005177232999812986,
+      "first_cast_4096_seconds": 0.0999031900000773,
+      "peak_process_rss_mib": 373.83984375,
+      "synthetic_hit_fraction": 0.57666015625,
+      "distortion_values": [
+        -0.07943495283643878,
+        -0.0988808638245413,
+        0.0028053725660394,
+        0.0014484822131562523,
+        0.36837169488832877
+      ],
+      "batches": {
+        "1": {
+          "iterations": 1000,
+          "cast_only": {
+            "median_ms": 0.0256515,
+            "p95_ms": 0.02656285,
+            "mean_ms": 0.025752006,
+            "max_ms": 0.036237
+          },
+          "pixel_to_xyz": {
+            "median_ms": 0.0544345,
+            "p95_ms": 0.057043050000000005,
+            "mean_ms": 0.054752412,
+            "max_ms": 0.202128
+          }
+        },
+        "8": {
+          "iterations": 200,
+          "cast_only": {
+            "median_ms": 0.026763500000000003,
+            "p95_ms": 0.0282517,
+            "mean_ms": 0.027128110000000004,
+            "max_ms": 0.087222
+          },
+          "pixel_to_xyz": {
+            "median_ms": 0.057371,
+            "p95_ms": 0.06123044999999999,
+            "mean_ms": 0.05834741,
+            "max_ms": 0.151777
+          }
+        },
+        "32": {
+          "iterations": 200,
+          "cast_only": {
+            "median_ms": 0.032644,
+            "p95_ms": 0.0348815,
+            "mean_ms": 0.032692395000000006,
+            "max_ms": 0.036345
+          },
+          "pixel_to_xyz": {
+            "median_ms": 0.06434200000000001,
+            "p95_ms": 0.06942904999999999,
+            "mean_ms": 0.065286015,
+            "max_ms": 0.115264
+          }
+        },
+        "256": {
+          "iterations": 200,
+          "cast_only": {
+            "median_ms": 0.0619995,
+            "p95_ms": 0.0659689,
+            "mean_ms": 0.06237186,
+            "max_ms": 0.079842
+          },
+          "pixel_to_xyz": {
+            "median_ms": 0.12619,
+            "p95_ms": 0.1369609,
+            "mean_ms": 0.127792365,
+            "max_ms": 0.188611
+          }
+        },
+        "4096": {
+          "iterations": 200,
+          "cast_only": {
+            "median_ms": 0.808629,
+            "p95_ms": 0.82444105,
+            "mean_ms": 0.8048117450000001,
+            "max_ms": 0.846054
+          },
+          "pixel_to_xyz": {
+            "median_ms": 1.3725565,
+            "p95_ms": 1.40981425,
+            "mean_ms": 1.3758336850000001,
+            "max_ms": 1.491211
+          }
+        }
+      },
+      "open3d_version": "0.19.0",
+      "opencv_version": "4.8.0",
+      "round": 3
+    }
+  ]
+}
