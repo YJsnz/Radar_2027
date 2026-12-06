@@ -143,7 +143,12 @@ vm.runInContext(`
           '/assets/armor-' + (robot === '1' ? 'large' : 'small') + '-' + expectedSide + '.png');
         assert.equal(nodes.armorPlateNumber.textContent, robot === '1' ? '' : robot === '7' ? '哨' : robot);
         const face = ARMOR_PLATE_ART.face;
-        assert.ok(Math.abs(face.width / face.height - (opponent ? 135 / 55 : 1)) < 1e-9);
+        if (robot !== '1') {
+          assert.equal(face.x, 113);
+          assert.equal(face.y, 113);
+          assert.equal(face.width, 1084);
+          assert.equal(face.height, 1082);
+        }
       }
     }
   }

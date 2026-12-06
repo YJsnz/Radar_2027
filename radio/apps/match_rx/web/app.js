@@ -1329,7 +1329,7 @@ function calculateArmorAreaEstimate(stats, geometry) {
   };
 }
 
-function renderArmorAppearance(fusion, serial, showOpponent, geometry) {
+function renderArmorAppearance(fusion, serial, showOpponent) {
   const robot = ["1", "3", "4", "7"].includes($("armorRobot").value) ? $("armorRobot").value : "1";
   const large = robot === "1";
   const ownSide = resolveRadarOwnSide(fusion, serial);
@@ -1340,16 +1340,9 @@ function renderArmorAppearance(fusion, serial, showOpponent, geometry) {
       ? { width: 1568, height: 1003, face: { x: 150, y: 110, width: 1268, height: 780 } }
       : { width: 1536, height: 1024, face: { x: 145, y: 110, width: 1246, height: 780 } }
     : { width: 1310, height: 1201, face: { x: 113, y: 113, width: 1084, height: 1082 } };
-  // Fit the calibrated detection surface without stretching the armor artwork.
+  // The image's detection face is fixed; millimeter calibration maps coordinates
+  // into it and must never crop it into a centered strip.
   const face = { ...art.face };
-  if (geometry) {
-    const scale = Math.min(face.width / geometry.widthMm, face.height / geometry.heightMm);
-    const width = geometry.widthMm * scale, height = geometry.heightMm * scale;
-    face.x += (face.width - width) / 2;
-    face.y += (face.height - height) / 2;
-    face.width = width;
-    face.height = height;
-  }
   ARMOR_PLATE_ART = { ...art, face };
   const image = $("armorPlateImage");
   const src = `/assets/armor-${large ? "large" : "small"}-${side}.png`;
@@ -1523,7 +1516,7 @@ function renderAdaptiveArmor(payload) {
     && Number.isFinite(enemyCenterY) && Number.isFinite(enemyRadius) && enemyRadius > 0;
   const enemyInactive = enemySeen && enemyArmor.active === false && Number.isFinite(enemyRadius) && enemyRadius === 0;
   const previewGeometry = showOpponent ? armorOpponentGeometryCalibration : plateGeometry;
-  renderArmorAppearance(fusion, serial, showOpponent, previewGeometry);
+  renderArmorAppearance(fusion, serial, showOpponent);
   const previewRadius = showOpponent ? enemyRadius : currentRadius;
   const previewActive = showOpponent ? enemyActive : hasCurrentRange;
 
