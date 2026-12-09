@@ -25,11 +25,11 @@ def stats(values):
             'mean_ms': float(values.mean()), 'max_ms': float(values.max())}
 
 
-def worker(name):
+def worker(name, lite_dir=LITE, ply_name='radar-terrain-cad-mm.ply'):
     import open3d as o3d
     import yaml
-    source = ROOT / 'tool/data/map2027/field.glb' if name == 'full_glb' else LITE / (
-        'radar-review.glb' if name == 'lite_glb' else 'radar-terrain-cad-mm.ply')
+    source = ROOT / 'tool/data/map2027/field.glb' if name == 'full_glb' else lite_dir / (
+        'radar-review.glb' if name == 'lite_glb' else ply_name)
     start = time.perf_counter()
     if name.endswith('glb'):
         leaves = read_glb(source)
@@ -112,23 +112,29 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--worker', choices=['full_glb', 'lite_glb', 'lite_ply'])
     parser.add_argument('--rounds', type=int, default=3)
+    parser.add_argument('--lite-dir', type=Path, default=LITE)
+    parser.add_argument('--ply-name', default='radar-terrain-cad-mm.ply')
     parser.add_argument('--output', type=Path, default=ROOT / 'tool/data/map2027/radar-lite-benchmark.json')
     args = parser.parse_args()
+    args.lite_dir = args.lite_dir.resolve()
     if args.worker:
-        print(json.dumps(worker(args.worker)))
+        print(json.dumps(worker(args.worker, args.lite_dir, args.ply_name)))
         return
     if args.rounds < 1 or args.output.exists():
         raise ValueError('Use positive rounds and a new output filename')
-    manifest = json.loads((LITE / 'manifest.json').read_text())
-    paths = [ROOT / 'tool/data/map2027/field.glb', LITE / 'radar-review.glb', LITE / 'radar-terrain-cad-mm.ply']
-    expected = [manifest['source_glb_sha256']] + [manifest['files'][p.name]['sha256'] for p in paths[1:]]
+    manifest = json.loads((args.lite_dir / 'manifest.json').read_text())
+    full_manifest = json.loads((ROOT / 'docs/2027-adaptation/radar-lite-v1/manifest.json').read_text())
+    paths = [ROOT / 'tool/data/map2027/field.glb', args.lite_dir / 'radar-review.glb', args.lite_dir / args.ply_name]
+    expected = [full_manifest['source_glb_sha256']] + [manifest['files'][p.name]['sha256'] for p in paths[1:]]
     if any(digest(p) != h for p, h in zip(paths, expected)):
         raise ValueError('Benchmark model hash mismatch')
     env = dict(os.environ, OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1', MKL_NUM_THREADS='1')
     results = []
     for round_index in range(args.rounds):
         for model in ['full_glb', 'lite_glb', 'lite_ply']:
-            process = subprocess.run([sys.executable, __file__, '--worker', model], env=env, capture_output=True, text=True, check=True)
+            process = subprocess.run([sys.executable, __file__, '--worker', model,
+                                      '--lite-dir', str(args.lite_dir), '--ply-name', args.ply_name],
+                                     env=env, capture_output=True, text=True, check=True)
             result = json.loads(process.stdout)
             result['round'] = round_index + 1
             results.append(result)
