@@ -128,6 +128,8 @@ vision/.venv/bin/python tool/evaluate_2027_projection_models.py
 
 ## 雷达场地模型减负
 
+2027三维地标PnP合成压力测试（仅软件数值验证，不使用场地照片）：`vision/.venv/bin/python tool/simulate_2027_landmark_pnp.py --trials 100 --output tool/data/map2027/pnp-synthetic-test-new.json`。从本地40张SDK棋盘会话重新计算候选K/D，按红/蓝各8点拟合、4点留出，加入点击噪声和1个错配，进行RANSAC与LM精化；详见[可行性复核及边界](../docs/2027-adaptation/step_landmark_calibration_feasibility.md#2026-12-09减负第三版与合成-pnp-复核)。
+
 第三版按用户截图删除中央悬空件7/8与两侧装配结构54/55/62/63：`vision/.venv/bin/python tool/filter_2027_radar_mesh_v3.py --preview`。输入绑定第二版，输出`tool/data/map2027/radar-lite-v3/`，剩余地形网格原样保留，约12.5万面。
 
 第二版保留地形、只抽稀四个资源区部件：`vision/.venv/bin/python tool/refine_2027_radar_mesh.py --output tool/data/map2027/radar-lite-v2-rebuilt --preview`。其他部件坐标与拓扑不变，输出颜色GLB和CAD毫米彩色法线PLY，约18.2万面。1～3万面目标和现场验收仍未完成。

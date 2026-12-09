@@ -1,0 +1,235 @@
+{
+  "schema": "ysu.radar.synthetic_landmark_pnp.v1",
+  "synthetic_only": true,
+  "model_sha256": "d0d14e2999c9b47979ce78878c9484240385b071ec604f94adf068cfe2dfd471",
+  "point_archives_sha256": {
+    "B": "1ba0933d393ff4c33a486c3cc17147fc5bf4a2ccafaaeb09728bb6a3e0898df1",
+    "R": "a5a29b4c6326db7679b7062646ad007d4072b244e2d774b18701bb6a502992fc"
+  },
+  "intrinsic_dataset": {
+    "session_path": "tool/data/intrinsics/20261119T092303Z-c2e877ea",
+    "session_sha256": "66f07d809d2dafc18f846ecb9ea2edf72ccbea68edaa4d5cd8a69c42c0ec9b85",
+    "settings_sha256": "0e3e403be3e0b48339433199cf86f1c6db16ed08206d7d026a33c171db53fdd7",
+    "accepted_views": 40,
+    "source_image_integrity": "all hash checks passed",
+    "rms_px": 0.43844706783343845,
+    "max_per_view_rms_px": 0.8482595186293306,
+    "coverage_percent": [
+      100,
+      100,
+      100,
+      100
+    ],
+    "warnings": [
+      "未完整记录镜头与对焦信息",
+      "SDK 实际产品名与 YAML 目标型号不一致，请核对实物及厂商命名"
+    ]
+  },
+  "camera_profile": {
+    "sdk_product": "MV-SUA133GC",
+    "serial": "048170110020",
+    "lens_recorded": false,
+    "focus_recorded": false
+  },
+  "software": {
+    "opencv": "4.8.0",
+    "open3d": "0.19.0"
+  },
+  "landmarks": {
+    "count": 24,
+    "components": [
+      1,
+      2,
+      9,
+      10,
+      11,
+      22,
+      34,
+      46,
+      47,
+      50,
+      51,
+      70,
+      71
+    ],
+    "max_point_to_component_surface_mm": 0.000476837158203125,
+    "removed_components_absent_from_landmarks": [
+      7,
+      8,
+      54,
+      55,
+      62,
+      63
+    ]
+  },
+  "synthetic_camera_fixture_sha256": "28b7301a275a1597acb674bdf6132e175d5fcfbb9f486533febbb23743402f92",
+  "test_setup": {
+    "image_size_px": [
+      1280,
+      1024
+    ],
+    "seed": 20261209,
+    "outlier_method": "one fit point displaced uniformly by ±80 px per trial",
+    "ransac": {
+      "method": "EPNP",
+      "iterations": 2000,
+      "reprojection_threshold_px": 3.0,
+      "confidence": 0.999
+    },
+    "refinement": "solvePnPRefineLM",
+    "heldout_ids": [
+      "L1-1",
+      "L1-4",
+      "L2-1",
+      "L2-4"
+    ],
+    "notes": [
+      "Synthetic pixels are projected from known CAD poses using the same K/D under test",
+      "This tests numerical recovery, not image clicking, visibility in the real venue, or field accuracy"
+    ]
+  },
+  "scenarios": [
+    {
+      "side": "B",
+      "pixel_noise_sigma": 0.5,
+      "fit_points": 8,
+      "independent_check_points": 4,
+      "injected_fit_outliers_per_trial": 1,
+      "trials": 100,
+      "success_rate": 1.0,
+      "ransac_inlier_count": {
+        "median": 7.0,
+        "p95": 7.0,
+        "maximum": 8.0
+      },
+      "camera_center_error_mm": {
+        "median": 24.24192039371559,
+        "p95": 49.475338742923064,
+        "maximum": 70.25027534448951
+      },
+      "rotation_error_deg": {
+        "median": 0.06694140014338154,
+        "p95": 0.12459082948082081,
+        "maximum": 0.17684217841176642
+      },
+      "heldout_rms_px": {
+        "median": 0.8539983144555943,
+        "p95": 1.2505167364400671,
+        "maximum": 1.4318914910300862
+      },
+      "heldout_max_px": {
+        "median": 1.2463525742876596,
+        "p95": 1.8865257826062096,
+        "maximum": 2.295588175978406
+      }
+    },
+    {
+      "side": "B",
+      "pixel_noise_sigma": 1.0,
+      "fit_points": 8,
+      "independent_check_points": 4,
+      "injected_fit_outliers_per_trial": 1,
+      "trials": 100,
+      "success_rate": 1.0,
+      "ransac_inlier_count": {
+        "median": 7.0,
+        "p95": 7.0,
+        "maximum": 7.0
+      },
+      "camera_center_error_mm": {
+        "median": 48.333991711352745,
+        "p95": 87.21574459999863,
+        "maximum": 110.50454986142682
+      },
+      "rotation_error_deg": {
+        "median": 0.12032813427442246,
+        "p95": 0.2288248824175918,
+        "maximum": 0.3482897100808956
+      },
+      "heldout_rms_px": {
+        "median": 1.6150362221653078,
+        "p95": 2.515848211166246,
+        "maximum": 2.969209824400318
+      },
+      "heldout_max_px": {
+        "median": 2.2901609772237235,
+        "p95": 3.901409029262871,
+        "maximum": 4.721135476173089
+      }
+    },
+    {
+      "side": "R",
+      "pixel_noise_sigma": 0.5,
+      "fit_points": 8,
+      "independent_check_points": 4,
+      "injected_fit_outliers_per_trial": 1,
+      "trials": 100,
+      "success_rate": 1.0,
+      "ransac_inlier_count": {
+        "median": 7.0,
+        "p95": 7.0,
+        "maximum": 7.0
+      },
+      "camera_center_error_mm": {
+        "median": 25.460032372451323,
+        "p95": 58.04667065947296,
+        "maximum": 102.08982609800462
+      },
+      "rotation_error_deg": {
+        "median": 0.07432427632134454,
+        "p95": 0.14827688434887232,
+        "maximum": 0.25627023603913784
+      },
+      "heldout_rms_px": {
+        "median": 0.8429358209972653,
+        "p95": 1.197873680741625,
+        "maximum": 1.5175524539085148
+      },
+      "heldout_max_px": {
+        "median": 1.2122075821004767,
+        "p95": 1.8806113849866024,
+        "maximum": 2.3681032927927403
+      }
+    },
+    {
+      "side": "R",
+      "pixel_noise_sigma": 1.0,
+      "fit_points": 8,
+      "independent_check_points": 4,
+      "injected_fit_outliers_per_trial": 1,
+      "trials": 100,
+      "success_rate": 1.0,
+      "ransac_inlier_count": {
+        "median": 7.0,
+        "p95": 7.0,
+        "maximum": 8.0
+      },
+      "camera_center_error_mm": {
+        "median": 53.89557611052578,
+        "p95": 106.34738292037423,
+        "maximum": 160.22922197601355
+      },
+      "rotation_error_deg": {
+        "median": 0.14594900666182492,
+        "p95": 0.3016589844256773,
+        "maximum": 0.432329457809064
+      },
+      "heldout_rms_px": {
+        "median": 1.7544850460908168,
+        "p95": 2.564089294531174,
+        "maximum": 3.738142737342951
+      },
+      "heldout_max_px": {
+        "median": 2.435610831585758,
+        "p95": 3.8302131443458607,
+        "maximum": 5.10546217137688
+      }
+    }
+  ],
+  "limitations": [
+    "No real 2027 arena image was available",
+    "Synthetic camera poses are software fixtures, not measured installations",
+    "K/D was recomputed from the saved 40-view session in memory and not exported",
+    "Lens/focus are not recorded; physical intrinsic validation remains open"
+  ]
+}
