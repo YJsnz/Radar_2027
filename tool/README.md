@@ -128,6 +128,8 @@ vision/.venv/bin/python tool/evaluate_2027_projection_models.py
 
 ## 雷达场地模型减负
 
+第三版按用户截图删除中央悬空件7/8与两侧装配结构54/55/62/63：`vision/.venv/bin/python tool/filter_2027_radar_mesh_v3.py --preview`。输入绑定第二版，输出`tool/data/map2027/radar-lite-v3/`，剩余地形网格原样保留，约12.5万面。
+
 第二版保留地形、只抽稀四个资源区部件：`vision/.venv/bin/python tool/refine_2027_radar_mesh.py --output tool/data/map2027/radar-lite-v2-rebuilt --preview`。其他部件坐标与拓扑不变，输出颜色GLB和CAD毫米彩色法线PLY，约18.2万面。1～3万面目标和现场验收仍未完成。
 
 ccViewer颜色查看版：`vision/.venv/bin/python tool/export_2027_colored_ply.py`，从已有减负GLB生成带RGB和顶点法线的CAD毫米PLY；默认输出`tool/data/map2027/radar-lite-v1-verified/radar-review-cad-mm-colored.ply`，拒绝覆盖。原投影PLY保持不变。

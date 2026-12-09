@@ -1,0 +1,86 @@
+{
+  "schema": "ysu.radar.user_component_filter.v1",
+  "date": "2026-12-09",
+  "source_sha256": "9948efbb01ee46c8a56bdf1ff862ef30e287af5d402f6261cbd0fc15962a3029",
+  "removed": [
+    {
+      "component_id": 7,
+      "name": "Next assembly relationship",
+      "triangles": 208
+    },
+    {
+      "component_id": 8,
+      "name": "Next assembly relationship",
+      "triangles": 208
+    },
+    {
+      "component_id": 54,
+      "name": "=>[0:1:1:54]",
+      "triangles": 23791
+    },
+    {
+      "component_id": 55,
+      "name": "=>[0:1:1:55]",
+      "triangles": 4425
+    },
+    {
+      "component_id": 62,
+      "name": "=>[0:1:1:54]",
+      "triangles": 23798
+    },
+    {
+      "component_id": 63,
+      "name": "=>[0:1:1:55]",
+      "triangles": 4437
+    }
+  ],
+  "retained_components": 31,
+  "retained_geometry_exact": true,
+  "landmark_components_retained": [
+    1,
+    2,
+    9,
+    10,
+    11,
+    22,
+    34,
+    46,
+    47,
+    50,
+    51,
+    70,
+    71
+  ],
+  "before_triangles": 181917,
+  "after_triangles": 125050,
+  "coordinates": {
+    "glb": "metres glTF (X,Z,-Y) from CAD",
+    "ply": "CAD XYZ millimetres"
+  },
+  "limitations": [
+    "Removed assemblies are absent for ray intersection and occlusion",
+    "No field positioning acceptance or production configuration change"
+  ],
+  "files": {
+    "full-oblique.png": {
+      "bytes": 46477,
+      "sha256": "787a4cc2fae3a8e3fa3dc02608cc7fb4c70f544d2edb3043028f8fbc28c9e23d"
+    },
+    "radar-review.glb": {
+      "bytes": 2808240,
+      "sha256": "d0d14e2999c9b47979ce78878c9484240385b071ec604f94adf068cfe2dfd471"
+    },
+    "radar-review-cad-mm-colored.ply": {
+      "bytes": 6947418,
+      "sha256": "fdab8ff299e9f68fae5a4b5897e7f4d13944d16df5401a15734b8ad0143ea2e2"
+    },
+    "lite-oblique.png": {
+      "bytes": 44988,
+      "sha256": "16e9cefd8dc5136180620cc08afefb1391ee9478c07b061f0b13d8eb60e7cfe7"
+    },
+    "comparison.png": {
+      "bytes": 62306,
+      "sha256": "a209b694a3a65adac8632e8310ea14ac0ab3a4e1c4a3f45e8b75e6a6ec65b6f5"
+    }
+  }
+}
