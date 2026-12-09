@@ -36,10 +36,10 @@ PLY三角面减少约92.2%。最后一行是同机同相机、1200×800渲染的
 - `manifest.json`：模型来源、输出哈希、转换约定、所有删除项及验证数据。
 - `comparison.png`、`full-oblique.png`、`lite-oblique.png`：同相机查看对照。
 
-依赖见 `tool/requirements-radar-mesh.txt`。复现前需有原始GLB缓存、既有CAD清单与红蓝候选点档案：
+依赖见 `tool/radar_mesh/requirements-radar-mesh.txt`。复现前需有原始GLB缓存、既有CAD清单与红蓝候选点档案：
 
 ```bash
-vision/.venv/bin/python tool/simplify_2027_radar_mesh.py   --output tool/data/map2027/radar-lite-v1-rebuilt --preview
+./tool/radar_mesh/start.sh simplify   --output tool/data/map2027/radar-lite-v1-rebuilt --preview
 ```
 
 输出目录必须不存在，工具拒绝覆盖。`--preview`需VTK可用的图形/离屏渲染环境；只生成网格可省略该参数。原始STEP无需再次导入。源GLB必须匹配已归档候选点的cad_mesh_sha256，装配路径也必须完全匹配当前81个部件；本工具不适用于任意来源模型。
@@ -49,7 +49,7 @@ vision/.venv/bin/python tool/simplify_2027_radar_mesh.py   --output tool/data/ma
 原投影PLY只有位置和面索引，缺少RGB和法线，因此查看器可能显示统一绿色。单独从颜色GLB生成查看版：
 
 ```bash
-vision/.venv/bin/python tool/export_2027_colored_ply.py
+./tool/radar_mesh/start.sh colored-ply
 ```
 
 默认读取上述本机目录的`radar-review.glb`，写入`radar-review-cad-mm-colored.ply`，拒绝覆盖已有文件；其他路径用`--source`、`--output`指定。将glTF线性材质RGB转换为显示用sRGB，并计算顶点法线；颜色来自CAD材质，不是实地纹理。文件为本地缓存，不加入Git，也不改动原减负清单。已实际生成文件；尚未在ccViewer中打开确认显示效果。
@@ -63,7 +63,7 @@ vision/.venv/bin/python tool/export_2027_colored_ply.py
 第二版181,917面降至125,050面，保留31部件；颜色GLB为2,808,240字节，CAD毫米彩色法线PLY为6,947,418字节（约6.6 MiB）。输出位于`tool/data/map2027/radar-lite-v3/`，查看文件为`radar-review-cad-mm-colored.ply`。第一、二版保留。
 
 ```bash
-vision/.venv/bin/python tool/filter_2027_radar_mesh_v3.py --preview
+./tool/radar_mesh/start.sh filter-v3 --preview
 ```
 
 输入绑定第二版归档哈希，拒绝覆盖输出。已实际导出，并重新加载GLB逐图元核对：剩余部件的坐标、面索引、颜色与第二版完全一致；全部现有红蓝标定点所属部件仍保留。已查看同机位渲染对照（左第二版，右第三版；左侧Full model标签不是官方完整模型）。[第三版清单](radar-lite-v3/manifest.json)包含删除项及输出哈希。
@@ -87,7 +87,7 @@ vision/.venv/bin/python tool/filter_2027_radar_mesh_v3.py --preview
 输出`tool/data/map2027/radar-lite-v2-delivery/`，查看用`radar-review-cad-mm-colored.ply`，CAD毫米。原始模型、第一版和比赛配置不变。[第二版清单](radar-lite-v2/manifest.json)记录来源、输出哈希和图元结果。
 
 ```bash
-vision/.venv/bin/python tool/refine_2027_radar_mesh.py --output tool/data/map2027/radar-lite-v2-rebuilt --preview
+./tool/radar_mesh/start.sh refine --output tool/data/map2027/radar-lite-v2-rebuilt --preview
 ```
 
 拒绝已存在输出目录，输入绑定第一版归档哈希。已实际生成、往返核对受保护部件、执行表面采样检查并渲染对照；未运行相机、现场定位、ccViewer或第二版速度基准。图中左侧Full model指第一版减负模型，右侧为第二版。

@@ -59,7 +59,7 @@ cast_only仅计预建射线张量到交距numpy结果；pixel_to_xyz包含OpenCV
 第三版主要改善初始化，小批量稳态耗时未出现明显收益。第三版两种格式合成命中比例均为57.59%，完整模型为58.15%；不据此声称交点准确性或真实定位通过。与12月6日第一版约0.125秒初始化相比，第三版GLB本次约0.050秒；属于跨日期历史参考，未做同次交错第一/三版性能对照。未测第二版速度、ccViewer交互、真实相机、识别或雷达总帧率。地形投影及现场验收TODO保持未完成。
 
 ```bash
-vision/.venv/bin/python tool/benchmark_2027_radar_mesh.py \
+./tool/radar_mesh/start.sh benchmark \
   --lite-dir tool/data/map2027/radar-lite-v3 \
   --ply-name radar-review-cad-mm-colored.ply \
   --output tool/data/map2027/radar-lite-v3/benchmark-new.json
@@ -70,7 +70,7 @@ vision/.venv/bin/python tool/benchmark_2027_radar_mesh.py \
 ## 第一版复现命令
 
 ```bash
-OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 vision/.venv/bin/python tool/benchmark_2027_radar_mesh.py \
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 ./tool/radar_mesh/start.sh benchmark \
   --output tool/data/map2027/radar-lite-benchmark-new.json
 ```
 

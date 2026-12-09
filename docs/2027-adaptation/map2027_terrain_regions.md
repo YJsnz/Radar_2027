@@ -59,10 +59,10 @@
 
 ## 复现
 
-使用 `tool/requirements-map2027.txt` 中的 CAD 渲染依赖。已经存在本地 CAD 缓存和已提交的底图时，从仓库根目录运行：
+使用 `tool/map_asset_processing/requirements-map2027.txt` 中的 CAD 渲染依赖。已经存在本地 CAD 缓存和已提交的底图时，从仓库根目录运行：
 
 ```bash
-python3 tool/build_2027_terrain.py
+./tool/map_asset_processing/start.sh terrain
 ```
 
 缓存默认位于 `tool/data/map2027/`，不提交大体积 GLB。缓存缺失时先按 [地图资产处理记录](map2027_asset_processing.md) 从原始 STEP 重新运行 `export_2027_map.py mesh`。已有 CAD 和显示资产与缓存版本不一致时，程序拒绝输出。

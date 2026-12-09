@@ -54,7 +54,7 @@
 
 ## 复现和验证
 
-在仓库根目录执行 `python3 tool/build_2027_two_layer_mask.py`。使用已提交的区域标签和地胶图，不需要重新加载 STEP 或安装 CAD 内核。Python 依赖为 NumPy、OpenCV、Pillow、Matplotlib，版本可参考现有两份地图处理依赖文件。脚本核对来源与输入文件校验值后输出图片和版本清单。
+在仓库根目录执行 `./tool/map_asset_processing/start.sh mask`。使用已提交的区域标签和地胶图，不需要重新加载 STEP 或安装 CAD 内核。Python 依赖为 NumPy、OpenCV、Pillow、Matplotlib，版本可参考现有两份地图处理依赖文件。脚本核对来源与输入文件校验值后输出图片和版本清单。
 
 实际验证：
 

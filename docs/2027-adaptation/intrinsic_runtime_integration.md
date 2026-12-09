@@ -2,13 +2,13 @@
 
 ## 目标与范围
 
-内参求解仍由 `tool/start_intrinsic_calibration.sh` 负责。本改动将其导出的 K/D 安全接入地图外参标定与比赛推理：两个入口在 MindVision SDK 原始 BGR 帧进入 `camera_image` 前调用同一个 `RuntimeCameraIntrinsics.bind()` 和 `BoundCameraIntrinsics.apply()`，使用同一尺寸、同一 K、同一五参数畸变模型，不裁剪也不缩放。车辆/装甲检测、像素点选取、外参拟合、显示与录像均消费相同的去畸变像素坐标。
+内参求解仍由 `tool/intrinsic_calibration/start.sh` 负责。本改动将其导出的 K/D 安全接入地图外参标定与比赛推理：两个入口在 MindVision SDK 原始 BGR 帧进入 `camera_image` 前调用同一个 `RuntimeCameraIntrinsics.bind()` 和 `BoundCameraIntrinsics.apply()`，使用同一尺寸、同一 K、同一五参数畸变模型，不裁剪也不缩放。车辆/装甲检测、像素点选取、外参拟合、显示与录像均消费相同的去畸变像素坐标。
 
 配置默认关闭，因此不改变现有比赛画面、旧地图矩阵或 `vision/config.yaml`。此项不生成真实 K/D，也不替代新场地外参点位核验。
 
 ## 配置步骤
 
-1. 在 `tool/intrinsic_calibration.yaml` 填写实测棋盘格参数、相机序列号、镜头和对焦记录；采集真实图像并完成解算。人工审阅整体/逐张误差、覆盖、多角度样本、直线去畸变效果和实体几何。
+1. 在 `tool/intrinsic_calibration/intrinsic_calibration.yaml` 填写实测棋盘格参数、相机序列号、镜头和对焦记录；采集真实图像并完成解算。人工审阅整体/逐张误差、覆盖、多角度样本、直线去畸变效果和实体几何。
 2. 核实 SDK 实际返回的产品名（本机为 `MV-SUA133GC`），报告包含非空序列号、完整 ROI/缩放/binning 档案、实测宽高、镜头和对焦记录。普通导入图片不会通过运行时的实机来源检查。
 3. 打开 `vision/intrinsic_runtime.yaml`，把 `solution.directory` 指向导出的 `solution-...` 目录。路径可以相对该配置文件，也可以是绝对路径；填写与 SDK/报告一致的 `camera.model`、`serial`、`lens`、`focus` 和可接受的 `max_rms_px`。型号字段对应 SDK 实际产品名，不是宣传型号后缀。
 4. 正式使用前，只有在实际相机与报告逐项核对、实体棋盘和独立几何检查完成后，才将 `physical_validation_confirmed` 与 `enabled` 设为 `true`。若需先调试候选解，可明确设 `allow_unverified_candidate: true`；这会放行未完成几何核验或镜头/对焦记录缺失的候选，但启动时会提示风险，不能据此视为比赛验收通过。

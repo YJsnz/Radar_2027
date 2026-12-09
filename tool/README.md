@@ -1,8 +1,24 @@
 # 开发工具
 
+## 目录索引
+
+代码按可独立启动的工具分目录；每个目录有自己的 `README.md` 和 `start.sh`。忽略的大模型、棋盘数据和离线结果统一保留在 `tool/data/`，整理代码不会移动或重写这些本机资产。
+
+| 工具 | 目录 | 用途 |
+|---|---|---|
+| 自适应装甲模拟 | [`adaptive_armor_simulator/`](adaptive_armor_simulator/README.md) | ROS/Qt 命中事件演示 |
+| 相机内参标定 | [`intrinsic_calibration/`](intrinsic_calibration/README.md) | MindVision 采样和 K/D 解算 |
+| 双层地图选点 | [`map_point_picker/`](map_point_picker/README.md) | 双层地图候选点 |
+| STEP 三维地标配对 | [`step_landmark_picker/`](step_landmark_picker/README.md) | CAD 点与图像像素配对 |
+| 地图资产处理 | [`map_asset_processing/`](map_asset_processing/README.md) | CAD、地形、掩码和显示图 |
+| 雷达专用网格 | [`radar_mesh/`](radar_mesh/README.md) | 网格减负、PLY 导出、基准 |
+| CAD 合成投影 | [`cad_projection/`](cad_projection/README.md) | 虚拟图像与投影模型对照 |
+| PnP 地形求交 | [`pnp_terrain_projection/`](pnp_terrain_projection/README.md) | 合成验证与射线求交 API |
+| 地图检查报告 | [`map_check/`](map_check/README.md) | 离线地图/标定审阅页 |
+
 ## 2027 地图双层选点
 
-运行 `./tool/start_map_point_picker.sh`，依赖系统 Python 3 和 PyQt5。默认显示带地胶的 2027 V1.0.0 蓝方在下地图；可用 `--side R` 从红方在下开始，也可在窗口内切换。
+运行 `./tool/map_point_picker/start.sh`，依赖系统 Python 3 和 PyQt5。默认显示带地胶的 2027 V1.0.0 蓝方在下地图；可用 `--side R` 从红方在下开始，也可在窗口内切换。
 
 1. 选择第一层（黄色）或第二层（青色），左键点击地图添加点，按添加顺序编号，不限制数量。
 2. 拖动圆点调整位置；滚轮、加减按钮或缩放百分比输入框均可调整地图大小，拖动地图空白处平移。默认地图随窗口大小自动适应；手动缩放后保留设定比例，点击“适应窗口”恢复自动适应。拖动左右分隔条调整操作区与地图区宽度。
@@ -22,8 +38,8 @@ JSON 的 `map_points[0]`、`map_points[1]` 分别是两层的 `[x, y]` 数组。
 从仓库根目录运行：
 
 ```bash
-vision/.venv/bin/python -m tool.check_2027_map --side B --output /tmp/map2027-blue.html
-vision/.venv/bin/python -m tool.check_2027_map --side R --output /tmp/map2027-red.html
+./tool/map_check/start.sh --side B --output /tmp/map2027-blue.html
+./tool/map_check/start.sh --side R --output /tmp/map2027-red.html
 ```
 
 报告会校验共享地图档案、底图、两层 mask 和点集，显示标定候选点、250 cm 参考网格、地图边界、两层 mask、CAD 地形区域编号及该侧像素到参考场地坐标的换算。HTML 内嵌素材，保存后可离线打开。区域类别用于 CAD 几何审阅，不代表可通行区、规则禁区或相机遮挡区。
@@ -37,7 +53,7 @@ vision/.venv/bin/python -m tool.check_2027_map --side R --output /tmp/map2027-re
 从仓库根目录运行：
 
 ```bash
-vision/.venv/bin/python tool/cad_synthetic_projection.py
+./tool/cad_projection/start.sh render
 ```
 
 默认同时生成红、蓝两侧虚拟视角；可用 `--side B` 或 `--side R` 单独运行。工具从 `docs/UTF-8__RMUC2027_V1.0.0.stp` 开始，校验源文件 SHA-256 和网格缓存 `geometry.json` 的来源绑定，再使用由该 STEP 转出的 `field.glb` 网格缓存渲染。场地几何、部件颜色都取自 STEP；不再叠加手册渲染图或其他地胶贴图。预览关闭方向光照，并对暗部做显示抬升，避免深色材质和黑背景融在一起；这些显示处理不修改 STEP，也不模拟真实相机响应。
@@ -46,13 +62,13 @@ vision/.venv/bin/python tool/cad_synthetic_projection.py
 
 STEP 中的深色地胶保留为深灰；视野外背景改为中性浅灰。图中深色区域来自 STEP 自身 CAD 材质，不是投影阴影；关闭光照和抬升暗部后，轮廓、白色标线与标定点更容易辨认。
 
-虚拟位姿由 [cad_synthetic_camera_2027.yaml](cad_synthetic_camera_2027.yaml) 指定，并强制 `synthetic_only: true`。它不是相机实际安装位置；当前 K/D 仍是待独立几何核验的候选。报告中的合成留一点残差只用于看软件与两层模型的行为，不能当成现场误差或比赛矩阵；生成的合成位姿和单应矩阵不得复制到运行配置。
+虚拟位姿由 [cad_synthetic_camera_2027.yaml](cad_projection/cad_synthetic_camera_2027.yaml) 指定，并强制 `synthetic_only: true`。它不是相机实际安装位置；当前 K/D 仍是待独立几何核验的候选。报告中的合成留一点残差只用于看软件与两层模型的行为，不能当成现场误差或比赛矩阵；生成的合成位姿和单应矩阵不得复制到运行配置。
 
 验证（2026-11-21）：使用 VTK 相机视角角度和窗口中心匹配 K/D 候选；红、蓝各 12 个 CAD 点全部投影在图像内，VTK 实际渲染点与 OpenCV 投影最大差 3.62 px。CAD→地图公式最大偏差小于 0.001 px；OpenCV 畸变点反算和生产 remap 均通过。去畸变误差及各层留一点残差写入报告；较大的 L2 数值属于虚拟机位和候选点非共面条件下的模型诊断，不能解释为现场精度。图像由核验过的 STEP 源及其颜色缓存生成，真实相机/场地验证仍未完成。
 
 ### 2027 PnP 位姿到地形求交
 
-`tool/pnp_terrain_projector.py` 将像素点按 OpenCV 的 `K/D` 还原为相机射线，用 PnP 的 `R/t` 变换到 CAD 坐标，与完整 2027 `field.glb` 的第一可见三角面求交，再输出 CAD XYZ 毫米、场地 XY 厘米和阵营地图像素 `[u, v]`。`R/t` 约定为 `X_camera = R * X_CAD + t`，其中 `t` 为 CAD 毫米。
+`tool/pnp_terrain_projection/pnp_terrain_projector.py` 将像素点按 OpenCV 的 `K/D` 还原为相机射线，用 PnP 的 `R/t` 变换到 CAD 坐标，与完整 2027 `field.glb` 的第一可见三角面求交，再输出 CAD XYZ 毫米、场地 XY 厘米和阵营地图像素 `[u, v]`。`R/t` 约定为 `X_camera = R * X_CAD + t`，其中 `t` 为 CAD 毫米。
 
 像素输入必须与内参图像域匹配：原始畸变图传原始 `K/D`；已 remap 图传 remap 输出 `K` 和零畸变系数。蓝方地图坐标为 `[field_y_cm, field_x_cm]`，红方为 `[1500-field_y_cm, 2800-field_x_cm]`，保留浮点像素，不裁剪越界结果。
 
@@ -61,10 +77,7 @@ STEP 中的深色地胶保留为深灰；视野外背景改为中性浅灰。图
 调用方式：
 
 ```python
-import sys
-
-sys.path.insert(0, "tool")
-from pnp_terrain_projector import build_default_projector
+from tool.pnp_terrain_projection.pnp_terrain_projector import build_default_projector
 
 projector = build_default_projector()  # 建立一次，后续帧复用
 results = projector.project_pixels(
@@ -81,7 +94,7 @@ results = projector.project_pixels(
 启动独立窗口：
 
 ```bash
-./tool/start_step_landmark_picker.sh
+./tool/step_landmark_picker/start.sh
 ```
 
 窗口默认读取版本清单绑定的 `tool/data/map2027/radar-lite-v3/radar-review.glb`，以 CAD XYZ 毫米显示。模型上按住 Shift 并左键拾取三角面交点；填写稳定可辨认的特征描述，并指定“拟合点”或“独立检查点”。载入照片后，选择对应地标并点“为选中地标配图像点”，再在照片中点击同一特征；图片可缩放和平移。JSON 保存模型/清单/STEP 来源哈希、部件路径、CAD XYZ、图像像素、照片来源角色和点用途。
@@ -93,7 +106,7 @@ results = projector.project_pixels(
 端到端合成检查：
 
 ```bash
-vision/.venv/bin/python tool/validate_2027_pnp_terrain_projection.py \
+./tool/pnp_terrain_projection/start.sh validate \
   --samples-per-region 40 \
   --output tool/data/map2027/pnp-terrain-projection.json
 ```
@@ -105,7 +118,7 @@ vision/.venv/bin/python tool/validate_2027_pnp_terrain_projection.py \
 从仓库根目录运行：
 
 ```bash
-vision/.venv/bin/python tool/evaluate_2027_projection_models.py
+./tool/cad_projection/start.sh compare
 ```
 
 工具对红、蓝两侧各从 CAD 顶面栅格抽取 8 类几何区域、每类默认 240 个样本，在虚拟相机视角中将已知 CAD XYZ 投影到图像。它逐点检查当前 STEP 网格的首个交点，只对图像内且网格首交点与样本相差不超过 50 mm 的可见点计分。比较四种结果：12 个锚点拟合的单张单应、第一层单应、按当前两层 mask 选层的两张单应，以及 CAD 网格首交点转换出的地图位置。
@@ -116,7 +129,7 @@ vision/.venv/bin/python tool/evaluate_2027_projection_models.py
 
 ## 迈德威视内参标定
 
-运行 `./tool/start_intrinsic_calibration.sh`。所有采集/棋盘参数在 [intrinsic_calibration.yaml](intrinsic_calibration.yaml) 填写，棋盘格行列数和实测方格边长默认留空；标定报告导出后，比赛与地图标定的统一去畸变配置见 [内参运行时接入说明](../docs/2027-adaptation/intrinsic_runtime_integration.md)，工具输出与边界见 [内参标定说明](INTRINSIC_CALIBRATION.md)。
+运行 `./tool/intrinsic_calibration/start.sh`。所有采集/棋盘参数在 [intrinsic_calibration.yaml](intrinsic_calibration/intrinsic_calibration.yaml) 填写，棋盘格行列数和实测方格边长默认留空；标定报告导出后，比赛与地图标定的统一去畸变配置见 [内参运行时接入说明](../docs/2027-adaptation/intrinsic_runtime_integration.md)，工具输出与边界见 [内参标定说明](intrinsic_calibration/INTRINSIC_CALIBRATION.md)。
 
 ## Qt 装甲命中模拟器
 
@@ -129,13 +142,13 @@ vision/.venv/bin/python tool/evaluate_2027_projection_models.py
 在仓库根目录执行：
 
 ```bash
-./tool/start_armor_simulator.sh
+./tool/adaptive_armor_simulator/start.sh
 ```
 
 与雷达站使用非默认 ROS 域时，例如双方均使用 199：
 
 ```bash
-./tool/start_armor_simulator.sh --domain-id 199
+./tool/adaptive_armor_simulator/start.sh --domain-id 199
 ```
 
 脚本加载 `/opt/ros/humble`，使用系统 Python 3 和仓库源码；依赖项目已有的 PyQt5、rclpy、NumPy。它会为 PyQt5 设置自己的插件目录，不导入 OpenCV。工具不会更改 ROS 域以外的系统设置或安装依赖。
@@ -178,18 +191,18 @@ vision/.venv/bin/python tool/evaluate_2027_projection_models.py
 
 ## 雷达场地模型减负
 
-2027三维地标PnP合成压力测试（仅软件数值验证，不使用场地照片）：`vision/.venv/bin/python tool/simulate_2027_landmark_pnp.py --trials 100 --output tool/data/map2027/pnp-synthetic-test-new.json`。从本地40张SDK棋盘会话重新计算候选K/D，按红/蓝各8点拟合、4点留出，加入点击噪声和1个错配，进行RANSAC与LM精化；详见[可行性复核及边界](../docs/2027-adaptation/step_landmark_calibration_feasibility.md#2026-12-09减负第三版与合成-pnp-复核)。
+2027三维地标PnP合成压力测试（仅软件数值验证，不使用场地照片）：`./tool/pnp_terrain_projection/start.sh simulate --trials 100 --output tool/data/map2027/pnp-synthetic-test-new.json`。从本地40张SDK棋盘会话重新计算候选K/D，按红/蓝各8点拟合、4点留出，加入点击噪声和1个错配，进行RANSAC与LM精化；详见[可行性复核及边界](../docs/2027-adaptation/step_landmark_calibration_feasibility.md#2026-12-09减负第三版与合成-pnp-复核)。
 
-第三版按用户截图删除中央悬空件7/8与两侧装配结构54/55/62/63：`vision/.venv/bin/python tool/filter_2027_radar_mesh_v3.py --preview`。输入绑定第二版，输出`tool/data/map2027/radar-lite-v3/`，剩余地形网格原样保留，约12.5万面。
+第三版按用户截图删除中央悬空件7/8与两侧装配结构54/55/62/63：`./tool/radar_mesh/start.sh filter-v3 --preview`。输入绑定第二版，输出`tool/data/map2027/radar-lite-v3/`，剩余地形网格原样保留，约12.5万面。
 
-第二版保留地形、只抽稀四个资源区部件：`vision/.venv/bin/python tool/refine_2027_radar_mesh.py --output tool/data/map2027/radar-lite-v2-rebuilt --preview`。其他部件坐标与拓扑不变，输出颜色GLB和CAD毫米彩色法线PLY，约18.2万面。1～3万面目标和现场验收仍未完成。
+第二版保留地形、只抽稀四个资源区部件：`./tool/radar_mesh/start.sh refine --output tool/data/map2027/radar-lite-v2-rebuilt --preview`。其他部件坐标与拓扑不变，输出颜色GLB和CAD毫米彩色法线PLY，约18.2万面。1～3万面目标和现场验收仍未完成。
 
-ccViewer颜色查看版：`vision/.venv/bin/python tool/export_2027_colored_ply.py`，从已有减负GLB生成带RGB和顶点法线的CAD毫米PLY；默认输出`tool/data/map2027/radar-lite-v1-verified/radar-review-cad-mm-colored.ply`，拒绝覆盖。原投影PLY保持不变。
+ccViewer颜色查看版：`./tool/radar_mesh/start.sh colored-ply`，从已有减负GLB生成带RGB和顶点法线的CAD毫米PLY；默认输出`tool/data/map2027/radar-lite-v1-verified/radar-review-cad-mm-colored.ply`，拒绝覆盖。原投影PLY保持不变。
 
-`vision/.venv/bin/python tool/simplify_2027_radar_mesh.py --output tool/data/map2027/radar-lite-v1-rebuilt --preview`
+`./tool/radar_mesh/start.sh simplify --output tool/data/map2027/radar-lite-v1-rebuilt --preview`
 
 依赖见 `requirements-radar-mesh.txt`；输出目录不能已存在，省略`--preview`可只导出网格。基于已核对GLB和81部件清单按固定版本筛选，输出颜色GLB、CAD毫米PLY和逐部件报告，不修改原始STEP或比赛配置。具体删除范围、单位和验证边界见[减负记录](../docs/2027-adaptation/radar_mesh_simplification.md)。
 
-模型调用基准：`OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 vision/.venv/bin/python tool/benchmark_2027_radar_mesh.py --output tool/data/map2027/radar-lite-benchmark-new.json`。默认每模型三个独立进程，输出文件需不存在；方法和本机数据见[查询速度实测](../docs/2027-adaptation/radar_mesh_benchmark.md)。
+模型调用基准：`OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 ./tool/radar_mesh/start.sh benchmark --output tool/data/map2027/radar-lite-benchmark-new.json`。默认每模型三个独立进程，输出文件需不存在；方法和本机数据见[查询速度实测](../docs/2027-adaptation/radar_mesh_benchmark.md)。
 
 第三版使用`--lite-dir tool/data/map2027/radar-lite-v3 --ply-name radar-review-cad-mm-colored.ply`并指定新报告路径。2026-12-09三轮实测GLB加载至首查约0.050秒，彩色PLY约0.067秒；预热单点约0.054毫秒、8点约0.057～0.058毫秒，仅CPU几何调用。

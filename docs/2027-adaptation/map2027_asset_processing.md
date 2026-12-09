@@ -51,13 +51,13 @@ glTF 缓存按部件合并面，保留 81 个网格对象、286 个材质图元�
 
 ## 复现 CAD 资产
 
-建议使用独立 Python 环境，依赖见 `tool/requirements-map2027.txt`。本次实际使用 Python 3.10、OCP 7.9.3.1、VTK 9.1.0；VTK 使用可访问的 X 显示执行离屏渲染。无 X 环境需要相应的 EGL/OSMesa 构建或虚拟显示，不能假定所有 VTK 安装均可纯无头渲染。
+建议使用独立 Python 环境，依赖见 `tool/map_asset_processing/requirements-map2027.txt`。本次实际使用 Python 3.10、OCP 7.9.3.1、VTK 9.1.0；VTK 使用可访问的 X 显示执行离屏渲染。无 X 环境需要相应的 EGL/OSMesa 构建或虚拟显示，不能假定所有 VTK 安装均可纯无头渲染。
 
 从仓库根目录运行：
 
 ```bash
-python3 tool/export_2027_map.py mesh
-python3 tool/export_2027_map.py render
+./tool/map_asset_processing/start.sh mesh
+./tool/map_asset_processing/start.sh render
 ```
 
 两步分进程执行。默认缓存位于已忽略的 `tool/data/map2027/`；原始 STEP 与大体积 glTF 缓存不纳入本次资产提交。`--step`、`--cache`、`--output` 可指定输入和输出路径。
@@ -78,10 +78,10 @@ python3 tool/export_2027_map.py render
 
 原图仅 981×559 像素，实际场地区域更小。导出 2800×1500 只用于匹配现有画布，不增加原始纹理细节。CAD 几何和官方渲染外观分别保留；后续若有高清官方俯视图，应按新来源版本重新配准，不能使用生成式补画结果作为几何依据。
 
-依赖见 `tool/requirements-map2027-display.txt`。已提交的 CAD 参考资产足以完成显示图处理，此步骤不需要重新加载 STEP 或安装 CAD 内核。从仓库根目录运行：
+依赖见 `tool/map_asset_processing/requirements-map2027-display.txt`。已提交的 CAD 参考资产足以完成显示图处理，此步骤不需要重新加载 STEP 或安装 CAD 内核。从仓库根目录运行：
 
 ```bash
-python3 tool/prepare_2027_display_map.py
+./tool/map_asset_processing/start.sh display
 ```
 
 可通过 `--reference`、`--cad`、`--output` 指定路径。输入校验值与已核对版本不一致时拒绝导出。显示坐标公式与上表相同，默认比赛地图配置仍未切换。

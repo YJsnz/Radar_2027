@@ -46,10 +46,10 @@ CAD、显示图、地形审阅和两层掩码分别维护自己的版本清单�
 
 ## 生成与记录
 
-- CAD 转换：`python3 tool/export_2027_map.py`，依赖 STEP 源文件和 CAD 处理依赖。
-- 地胶显示图：`python3 tool/prepare_2027_display_map.py`。
-- 地形审阅资产：`python3 tool/build_2027_terrain.py`；说明见 [地形候选分区记录](../../docs/2027-adaptation/map2027_terrain_regions.md)。
-- 两层掩码：`python3 tool/build_2027_two_layer_mask.py`；说明见 [两层掩码说明](../../docs/2027-adaptation/map2027_two_layer_mask.md)。
+- CAD 转换：`python3 tool/map_asset_processing/export_2027_map.py`，依赖 STEP 源文件和 CAD 处理依赖。
+- 地胶显示图：`./tool/map_asset_processing/start.sh display`。
+- 地形审阅资产：`./tool/map_asset_processing/start.sh terrain`；说明见 [地形候选分区记录](../../docs/2027-adaptation/map2027_terrain_regions.md)。
+- 两层掩码：`./tool/map_asset_processing/start.sh mask`；说明见 [两层掩码说明](../../docs/2027-adaptation/map2027_two_layer_mask.md)。
 - CAD 与显示图坐标、来源和配准：见 [地图资产处理记录](../../docs/2027-adaptation/map2027_asset_processing.md)。
 - 点位候选和说明：见 [红蓝标定点说明](../../docs/2027-adaptation/map2027_calibration_points.md) 与 [运行档案接入说明](../../docs/2027-adaptation/map2027_runtime_integration.md)。
 

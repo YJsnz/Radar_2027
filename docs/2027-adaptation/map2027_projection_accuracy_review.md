@@ -77,7 +77,7 @@ for side in ("red", "blue"):
 
 ## 2026-11-21 CAD 合成投影模型对照
 
-新增独立工具 `tool/evaluate_2027_projection_models.py`，只读使用已核验 STEP 衍生网格、CAD 顶面高度图、几何区域候选标签、共享两层 mask、候选地图锚点和配置文件中的合成机位。红、蓝两侧各对 8 类 CAD 顶面几何区域抽样，每类 240 个点；通过同一虚拟相机内参将 CAD XYZ 投影到理想（去畸变）图像。VTK 网格拾取只保留首交点距样本不超过 50 mm 且样本在图像内的点，因此可见样本数分别为蓝方 874/1920、红方 876/1920。
+新增独立工具 `tool/cad_projection/evaluate_2027_projection_models.py`，只读使用已核验 STEP 衍生网格、CAD 顶面高度图、几何区域候选标签、共享两层 mask、候选地图锚点和配置文件中的合成机位。红、蓝两侧各对 8 类 CAD 顶面几何区域抽样，每类 240 个点；通过同一虚拟相机内参将 CAD XYZ 投影到理想（去畸变）图像。VTK 网格拾取只保留首交点距样本不超过 50 mm 且样本在图像内的点，因此可见样本数分别为蓝方 874/1920、红方 876/1920。
 
 比较对象为：全 12 个锚点拟合的一张单应、仅第一层单应、按当前两层 mask 规则选出的单应，以及逐图像点对 STEP 网格做首交点并转回地图坐标的几何参考。末项是已知 CAD 几何下的离线参考，不是当前比赛算法，也不是可通行面判断；区域 5～8 包含制高点、道路、资源区和堡垒结构。
 
@@ -93,12 +93,12 @@ for side in ("red", "blue"):
 复现：
 
 ```bash
-vision/.venv/bin/python tool/evaluate_2027_projection_models.py
+./tool/cad_projection/start.sh compare
 ```
 
 `report.json`、逐点 CSV 和当前两层误差预览写入 Git 忽略的 `tool/data/cad_synthetic_projection/model_comparison/`。可用 `--side B`/`R`、`--samples-per-region` 调整运行范围与密度。工具同时核验 STEP、CAD、地形/显示清单和共享 mask 的 SHA-256。生成器 Python 编译及红蓝两侧完整离线运行通过。
 
-结果仅适用于 [CAD 合成机位配置](../../tool/cad_synthetic_camera_2027.yaml) 和当前待独立核验的内参候选。CAD 区域和顶面栅格均不能证明机器人可通行；没有相机实测位姿、真实图像、隧道上下层判定或现场点误差。本工具不修改比赛运行路径、相机/地图配置、标定点、矩阵或掩码；不能据此选择生产投影模型。
+结果仅适用于 [CAD 合成机位配置](../../tool/cad_projection/cad_synthetic_camera_2027.yaml) 和当前待独立核验的内参候选。CAD 区域和顶面栅格均不能证明机器人可通行；没有相机实测位姿、真实图像、隧道上下层判定或现场点误差。本工具不修改比赛运行路径、相机/地图配置、标定点、矩阵或掩码；不能据此选择生产投影模型。
 
 ## 推荐实施顺序
 

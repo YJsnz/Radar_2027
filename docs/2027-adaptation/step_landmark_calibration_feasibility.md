@@ -15,8 +15,8 @@
 | STEP | docs/UTF-8__RMUC2027_V1.0.0.stp，653443279 字节；本次重新计算 SHA-256 为 a5ad3ede3b7674fc98f2e73b71717216383cb2b4b5dcdbe900c2038918bea8e0，与既有清单一致 | 图纸与现场施工偏差未核验 |
 | 显示网格 | 完整 `tool/data/map2027/field.glb` 约79 MiB；新增拾取器默认使用哈希绑定的第三版减负 GLB（31部件、约12.5万面），保留已有候选标定点所在部件 | 当前只做三角面拾取，未实现特定角点/边吸附；5 mm 网格离散和删减部件会限制特征细节，尚未目视审查实际选点 |
 | 点位 | docs/2027-adaptation/map2027-selected-points-v1/points_B.json 与 points_R.json，各12点，含 cad_xyz_mm、部件路径和特征定义 | 真实画面的可见性、可重复点击性和独立检查点尚未建立 |
-| 地形 | CAD top_surface.npz、terrain.npz 与完整81部件GLB；`tool/pnp_terrain_projector.py` 可将PnP射线投到首个可见三角面并转换到红/蓝地图坐标 | 顶层高度图和区域标签不等于可通行地面；candidate-only只是区域/坡度审阅门控；完整模型离线初始化约需1.22 GiB级峰值内存 |
-| 合成工具 | `tool/validate_2027_pnp_terrain_projection.py` 已覆盖PnP求解、错配剔除、原图/去畸变像素域和CAD网格首交；新增 `tool/step_landmark_picker.py` 可在减负网格上拾取CAD三维点并按ID配对图片像素 | 虚拟位姿不能替代现场外参；交互工具尚未实际选点/复核，真实照片、独立验收与比赛投影适配未完成 |
+| 地形 | CAD top_surface.npz、terrain.npz 与完整81部件GLB；`tool/pnp_terrain_projection/pnp_terrain_projector.py` 可将PnP射线投到首个可见三角面并转换到红/蓝地图坐标 | 顶层高度图和区域标签不等于可通行地面；candidate-only只是区域/坡度审阅门控；完整模型离线初始化约需1.22 GiB级峰值内存 |
+| 合成工具 | `tool/pnp_terrain_projection/validate_2027_pnp_terrain_projection.py` 已覆盖PnP求解、错配剔除、原图/去畸变像素域和CAD网格首交；新增 `tool/step_landmark_picker/step_landmark_picker.py` 可在减负网格上拾取CAD三维点并按ID配对图片像素 | 虚拟位姿不能替代现场外参；交互工具尚未实际选点/复核，真实照片、独立验收与比赛投影适配未完成 |
 | 内参 | vision/intrinsic_runtime.yaml 显式启用待核验候选；本地忽略缓存另有 2026-11-19 的 40 张原始 SDK 采集会话 | 配置指向的 solution-20261119T091745Z-97c124b0/report.json 缺失，运行加载实际失败；可从完整采集会话重新计算并导出候选，但镜头/对焦未记录，候选仍待独立几何核验 |
 | 生产标定 | vision/calibration.py 的 button4_clicked 仍用 getPerspectiveTransform/findHomography | 没有三维点配对、PnP、R/t档案与独立检查点验收 |
 | 生产定位 | 仍消费两层矩阵和 mask | 需独立投影后端与版本绑定；当前 vision/main.py 有用户未提交改动，本次未修改其内容 |
@@ -65,13 +65,13 @@ OpenCV接口依据：[PnP说明](https://legacy-docs.opencv.org/4.x/d5/d1f/calib
 
 使用上述候选K/D和固定虚拟相机位姿，从CAD XYZ合成12个图像点；每侧取8点拟合、4点独立检查，在拟合点中注入1个±80 px错配，像点另叠加0.5 px或1.0 px高斯噪声。红蓝两侧每种噪声各100次，PnP RANSAC + LM精化成功率均为100%。独立检查点重投影误差中位数/P95分别为：0.5 px噪声约0.84～0.85/1.20～1.25 px；1.0 px噪声约1.62～1.75/2.52～2.56 px。相机中心误差的中位数在约24～54 mm，随噪声增大；虚拟机位和模型点共用同一CAD，不能推断实际定位精度。
 
-复跑命令：`vision/.venv/bin/python tool/simulate_2027_landmark_pnp.py --trials 100 --output tool/data/map2027/pnp-synthetic-test-new.json`（需要本机保存的40张棋盘采集会话）。结果摘要见[合成PnP报告](radar-lite-v3/pnp-synthetic-test.json)。上赛季照片可用于交互界面演练，不能与2027 CAD模型混配做真实外参求解；目前尚未实现独立三维点选/图片配对工具。下一步可把点选与PnP界面接到本节求交器，实际场地准确度仍需2027现场图片和独立检查点。
+复跑命令：`./tool/pnp_terrain_projection/start.sh simulate --trials 100 --output tool/data/map2027/pnp-synthetic-test-new.json`（需要本机保存的40张棋盘采集会话）。结果摘要见[合成PnP报告](radar-lite-v3/pnp-synthetic-test.json)。上赛季照片可用于交互界面演练，不能与2027 CAD模型混配做真实外参求解；目前尚未实现独立三维点选/图片配对工具。下一步可把点选与PnP界面接到本节求交器，实际场地准确度仍需2027现场图片和独立检查点。
 
 本次复核没有导出或启用K/D，也没有运行相机或生产定位。地图标定父TODO保持未完成。
 
 ## 2026-12-09：PnP 位姿到地形首交
 
-新增 `tool/pnp_terrain_projector.py` 独立求交器：对输入图像像素用对应的K/D去畸变，构造OpenCV相机坐标射线，并按 `C_CAD=-R^T t` 与 `d_CAD=R^T d_camera` 变换到CAD毫米坐标；将射线统一换成GLB的 `(X,Z,-Y)` 米制后，查询完整81部件 `field.glb` 的最近正向三角面交点。命中点逆变换回CAD XYZ，使用版本绑定的 `cad_to_field_cm` 转为场地厘米，再按阵营方向产生地图浮点像素。返回首交部件、区域、坡度、相机到交点距离、地图边界状态和拒绝原因。
+新增 `tool/pnp_terrain_projection/pnp_terrain_projector.py` 独立求交器：对输入图像像素用对应的K/D去畸变，构造OpenCV相机坐标射线，并按 `C_CAD=-R^T t` 与 `d_CAD=R^T d_camera` 变换到CAD毫米坐标；将射线统一换成GLB的 `(X,Z,-Y)` 米制后，查询完整81部件 `field.glb` 的最近正向三角面交点。命中点逆变换回CAD XYZ，使用版本绑定的 `cad_to_field_cm` 转为场地厘米，再按阵营方向产生地图浮点像素。返回首交部件、区域、坡度、相机到交点距离、地图边界状态和拒绝原因。
 
 支持原始畸变像素（原K/D）以及已remap像素（输出K、零D）；验证将相同物理点分别用两种图像域投影，红蓝共同在图内的268个样本结果有效状态完全一致，地图差最大约6.9e-13 px。`candidate_only` 可选门控区域1～8、首交面坡度小于35°；先取完整场景首交再门控，因此墙面/非候选结构会挡住后面的地面，不会穿透。区域/坡度仅是审阅筛选，不表示实际通行性。
 
