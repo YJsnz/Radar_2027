@@ -511,8 +511,25 @@ class LandmarkPicker(QMainWindow):
         if row < 0 or row >= len(self.points):
             return
         point = self.points.pop(row)
+        self.pick_new_point = False
+        self.pair_image_point = False
         self.image_view.remove_marker(point["id"])
+        if self.points:
+            next_row = min(row, len(self.points) - 1)
+            self.refresh_table(select_row=next_row)
+            self.selection_changed()
+            self.status.setText(
+                f"已删除 {point['id']}；当前选中 {self.points[next_row]['id']}。"
+            )
+            return
+
         self.refresh_table()
+        if self.marker_actor is not None:
+            self.renderer.RemoveActor(self.marker_actor)
+            self.marker_actor = None
+            self.vtk_widget.GetRenderWindow().Render()
+        self.pair_button.setEnabled(False)
+        self.status.setText(f"已删除 {point['id']}；当前没有三维地标。")
 
     def refresh_table(self, select_row=None):
         self.table.blockSignals(True)
