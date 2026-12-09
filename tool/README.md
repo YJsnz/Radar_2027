@@ -50,6 +50,42 @@ STEP 中的深色地胶保留为深灰；视野外背景改为中性浅灰。图
 
 验证（2026-11-21）：使用 VTK 相机视角角度和窗口中心匹配 K/D 候选；红、蓝各 12 个 CAD 点全部投影在图像内，VTK 实际渲染点与 OpenCV 投影最大差 3.62 px。CAD→地图公式最大偏差小于 0.001 px；OpenCV 畸变点反算和生产 remap 均通过。去畸变误差及各层留一点残差写入报告；较大的 L2 数值属于虚拟机位和候选点非共面条件下的模型诊断，不能解释为现场精度。图像由核验过的 STEP 源及其颜色缓存生成，真实相机/场地验证仍未完成。
 
+### 2027 PnP 位姿到地形求交
+
+`tool/pnp_terrain_projector.py` 将像素点按 OpenCV 的 `K/D` 还原为相机射线，用 PnP 的 `R/t` 变换到 CAD 坐标，与完整 2027 `field.glb` 的第一可见三角面求交，再输出 CAD XYZ 毫米、场地 XY 厘米和阵营地图像素 `[u, v]`。`R/t` 约定为 `X_camera = R * X_CAD + t`，其中 `t` 为 CAD 毫米。
+
+像素输入必须与内参图像域匹配：原始畸变图传原始 `K/D`；已 remap 图传 remap 输出 `K` 和零畸变系数。蓝方地图坐标为 `[field_y_cm, field_x_cm]`，红方为 `[1500-field_y_cm, 2800-field_x_cm]`，保留浮点像素，不裁剪越界结果。
+
+默认 `candidate_only=False` 返回几何首交点。设为 `True` 时仅接受地形标签 1～8 且首交三角面坡度小于 35°的候选；检查在首交后执行，遇到墙/结构会拒绝，不会穿过它寻找后方地面。这些标签和坡度阈值只是审阅候选，不证明可通行，也不是官方门槛。返回结果包含部件、区域、坡度、交点距离和无效原因。
+
+调用方式：
+
+```python
+import sys
+
+sys.path.insert(0, "tool")
+from pnp_terrain_projector import build_default_projector
+
+projector = build_default_projector()  # 建立一次，后续帧复用
+results = projector.project_pixels(
+    pixels_xy, K, D, R, t, side="B", image_size_px=(1280, 1024),
+    candidate_only=True,
+)
+# results[i] 中有效地图点为 map_uv_px；CAD交点为 cad_xyz_mm。
+```
+
+完整网格和候选标签必须先存在本机资产缓存中：`tool/data/map2027/field.glb`、`vision/images-2027/cad-v1.0.0/` 与 `vision/images-2027/terrain-v1.0.0/`。工具校验网格、CAD 清单和部件区域标签哈希；全模型保留减负版本删除的部件用于遮挡求交。场景只需初始化一次并复用。
+
+端到端合成检查：
+
+```bash
+vision/.venv/bin/python tool/validate_2027_pnp_terrain_projection.py \
+  --samples-per-region 40 \
+  --output tool/data/map2027/pnp-terrain-projection.json
+```
+
+脚本需要本机保存的40张棋盘采集会话 `tool/data/intrinsics/20261119T092303Z-c2e877ea/`。检查用8个合成地标求PnP并注入1个错配，再将原始畸变像素和对应去畸变像素分别投到完整网格。每侧200个网格三角面样本；可见自身首交点时CAD位置误差P95约0.0041～0.0046 mm，地图误差P95小于0.00045 px；结构遮挡、非候选首交和画面外样本单独统计。该测试与报告使用同一CAD、内参和虚拟位姿，不代表现场误差。完整模型射线基准进程峰值约1.22 GiB；该工具当前用于离线校准验证，没有接入比赛主循环。
+
 ### 投影模型离线对照
 
 从仓库根目录运行：

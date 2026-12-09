@@ -1,0 +1,104 @@
+{
+  "schema": "ysu.radar.synthetic_pnp_terrain_projection.v1",
+  "synthetic_only": true,
+  "model_sha256": "9b47501e307b6da1f54be87cfb91c4f9744c9f194cbc37a2964e307b3d8c6d22",
+  "model_profile": "full 2027 field GLB; all 81 source components retained for first-hit occlusion",
+  "cad_manifest_sha256": "262d53a92835dad1f6c5361e5044e8b890e8bc664b9f28d1f5ef0c991d21fee9",
+  "terrain_manifest_sha256": "12e589d3b8ef68ca75f99d8dac8dbe9fba3d88ec97b41af8812b3b2758481c64",
+  "intrinsic_session_sha256": "66f07d809d2dafc18f846ecb9ea2edf72ccbea68edaa4d5cd8a69c42c0ec9b85",
+  "intrinsic_settings_sha256": "0e3e403be3e0b48339433199cf86f1c6db16ed08206d7d026a33c171db53fdd7",
+  "intrinsic_rms_px": 0.43844706783343845,
+  "software": {
+    "opencv": "4.8.0",
+    "open3d": "0.19.0"
+  },
+  "surface_sampling": {
+    "regions": [
+      1,
+      2,
+      3,
+      4,
+      6
+    ],
+    "samples_per_region": 40,
+    "slope_limit_deg": 35.0,
+    "interpretation": "CAD geometry review candidates, not certified traversable areas"
+  },
+  "test_setup": {
+    "camera_pose": "rmuc2027-cad-synthetic-camera-demo1",
+    "pixel_domain": "raw distorted synthetic pixels",
+    "calibration": "8 synthetic fit points, 4 held-out; one injected gross mismatch; no click noise",
+    "terrain_pixels": "sampled from exact retained GLB triangle centroids",
+    "candidate_only": true,
+    "cad_to_map_cross_check": "matches point_map_xy_from_cad",
+    "seed": 20261210
+  },
+  "sides": [
+    {
+      "side": "B",
+      "sample_count": 200,
+      "pnp_fit_points": 8,
+      "pnp_ransac_inliers": 7,
+      "injected_outlier_index": 4,
+      "pnp_camera_center_error_mm": 1.2718707031078335e-11,
+      "pnp_rotation_error_deg": 0.0,
+      "counts": {
+        "visible_target_first_hits": 115,
+        "first_hit_not_in_candidate_set": 44,
+        "different_first_candidate_hit": 33,
+        "sample_out_of_frame": 8
+      },
+      "visible_hit_cad_xyz_error_mm": {
+        "median": 0.0010430901135321002,
+        "p95": 0.004058797377033562,
+        "maximum": 1.4170804094289902
+      },
+      "visible_hit_map_error_px": {
+        "median": 9.879743533961124e-05,
+        "p95": 0.0003898702570836709,
+        "maximum": 0.11606852302579222
+      },
+      "raw_vs_rectified_domain": {
+        "compared_valid_points": 145,
+        "validity_mismatches": 0,
+        "map_error_px_max": 6.821210263296962e-13
+      }
+    },
+    {
+      "side": "R",
+      "sample_count": 200,
+      "pnp_fit_points": 8,
+      "pnp_ransac_inliers": 7,
+      "injected_outlier_index": 4,
+      "pnp_camera_center_error_mm": 5.892971242633676e-11,
+      "pnp_rotation_error_deg": 0.0,
+      "counts": {
+        "visible_target_first_hits": 98,
+        "first_hit_not_in_candidate_set": 60,
+        "sample_out_of_frame": 16,
+        "different_first_candidate_hit": 26
+      },
+      "visible_hit_cad_xyz_error_mm": {
+        "median": 0.0010226289117803286,
+        "p95": 0.004606110824095772,
+        "maximum": 1.8964439615905433
+      },
+      "visible_hit_map_error_px": {
+        "median": 9.613367809371715e-05,
+        "p95": 0.0004471292865865299,
+        "maximum": 0.18400862284725011
+      },
+      "raw_vs_rectified_domain": {
+        "compared_valid_points": 123,
+        "validity_mismatches": 0,
+        "map_error_px_max": 5.084229945850415e-13
+      }
+    }
+  ],
+  "limitations": [
+    "No 2027 field photo or measured camera pose was used",
+    "PnP anchors and target pixels are rendered from the same CAD model and K/D",
+    "Terrain region labels and 35-degree slope gate are review heuristics, not traversability certification",
+    "Map coordinates inherit the CAD-to-field reference transform and are not physically surveyed"
+  ]
+}
