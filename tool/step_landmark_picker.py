@@ -40,6 +40,7 @@ from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
 from vtkmodules.vtkFiltersCore import vtkPolyDataNormals
 from vtkmodules.vtkFiltersSources import vtkSphereSource
 from vtkmodules.vtkInteractionStyle import vtkInteractorStyleTrackballCamera
+import vtkmodules.vtkRenderingOpenGL2  # Register the OpenGL backend used by QVTK.
 from vtkmodules.vtkRenderingCore import (
     vtkActor,
     vtkCellPicker,
