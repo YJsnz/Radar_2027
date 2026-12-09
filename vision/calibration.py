@@ -60,6 +60,12 @@ import yaml
 with open("config.yaml", "r", encoding="utf-8") as f:  # 指定 UTF-8 编码
     config = yaml.safe_load(f)
 config = apply_map_runtime(config)
+calibration_strategy = config.get('calibration', {}).get('strategy', 'two_layer_mask')
+if calibration_strategy != 'two_layer_mask':
+    raise SystemExit(
+        f"当前标定策略 {calibration_strategy!r} 尚未接入此标定窗口；"
+        "请在启动台切回“双层掩码”后再开始标定。"
+    )
 
 
 def update_config_state(selected_state, config_path="config.yaml"):

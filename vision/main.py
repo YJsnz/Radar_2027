@@ -96,6 +96,12 @@ def _load_hik_sdk():
 with open("config.yaml", "r", encoding="utf-8") as f:  # 指定 UTF-8 编码
     config = yaml.safe_load(f)
 config = apply_map_runtime(config)
+calibration_strategy = config.get('calibration', {}).get('strategy', 'two_layer_mask')
+if calibration_strategy != 'two_layer_mask':
+    raise SystemExit(
+        f"当前标定策略 {calibration_strategy!r} 尚未接入比赛投影；"
+        "请在启动台切回“双层掩码”后再启动比赛。"
+    )
 test_config = config.get('global', {}).get('test', {})
 use_test_image = isinstance(test_config, dict) and bool(test_config.get('use_test_image', False))
 camera_mode = 'test' if use_test_image else config['global']['camera_mode']

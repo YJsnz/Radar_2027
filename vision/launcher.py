@@ -694,6 +694,14 @@ class MatchLauncher(QMainWindow):
         self._add_settings_page(serial_section)
 
         calibration_section, calibration_form = self._make_section("标定与测试")
+        self.calibration_strategy = StyledComboBox()
+        self.calibration_strategy.addItem("双层掩码（当前可用）", "two_layer_mask")
+        self.calibration_strategy.addItem("三维 PnP（研发验证）", "pnp_3d")
+        calibration_form.addRow("标定策略", self.calibration_strategy)
+        self.calibration_strategy_status = QLabel()
+        self.calibration_strategy_status.setWordWrap(True)
+        calibration_form.addRow(self.calibration_strategy_status)
+
         self.map_profile_status = QLabel()
         self.map_profile_status.setWordWrap(True)
         calibration_form.addRow('地图档案', self.map_profile_status)
@@ -938,6 +946,9 @@ class MatchLauncher(QMainWindow):
             lambda checked: self._refresh_calibration_presets() if checked else None
         )
         self.points_per_layer.valueChanged.connect(self._refresh_calibration_presets)
+        self.calibration_strategy.currentIndexChanged.connect(
+            self._update_calibration_strategy_fields
+        )
         self.camera_mode.currentIndexChanged.connect(self._update_mode_fields)
         self.algorithm_mode.currentIndexChanged.connect(self._update_algorithm_fields)
         self.referee_mode.currentIndexChanged.connect(self._update_serial_fields)
@@ -986,10 +997,14 @@ class MatchLauncher(QMainWindow):
         self._populate_rx_device_boxes([], self._configured_rx_uris())
 
         calibration_config = self.config.get("calibration", {})
+        self._select_combo_data(
+            self.calibration_strategy,
+            calibration_config.get("strategy", "two_layer_mask"),
+        )
         self.points_per_layer.setValue(int(calibration_config.get("points_per_layer", 4)))
-        self.points_per_layer.setEnabled(not bool(self.config.get('_map_profile')))
         self.run_after_save.setChecked(bool(calibration_config.get("run_after_save", True)))
         self._refresh_calibration_presets()
+        self._update_calibration_strategy_fields()
         test_config = global_config.get("test", {})
         self.test_video.setText(str(test_config.get("video_path", "") or ""))
         self._update_mode_fields()
@@ -1319,6 +1334,24 @@ class MatchLauncher(QMainWindow):
         else:
             self.map_profile_status.setText('旧赛季配置（2027 地图档案未启用）')
 
+    def _update_calibration_strategy_fields(self, *_):
+        strategy = str(self.calibration_strategy.currentData() or "two_layer_mask")
+        two_layer_enabled = strategy == "two_layer_mask"
+        map_profile_enabled = bool(self.config.get("_map_profile"))
+        self.calibration_preset.setEnabled(two_layer_enabled)
+        self.refresh_presets_button.setEnabled(two_layer_enabled)
+        self.points_per_layer.setEnabled(two_layer_enabled and not map_profile_enabled)
+        self.run_after_save.setEnabled(two_layer_enabled)
+        if two_layer_enabled:
+            self.calibration_strategy_status.setText(
+                "当前可用：按己方地图预制采集两层图像对应点，并使用双层掩码投影。"
+            )
+        else:
+            self.calibration_strategy_status.setText(
+                "研发验证中：三维地标配对、PnP 求解和比赛地形投影尚未接入启动台。"
+                "该选项会保存，但暂不能启动标定或比赛流程。"
+            )
+
     def _update_mode_fields(self):
         mode = self.camera_mode.currentData()
         mindvision = mode == "mindvision"
@@ -1470,6 +1503,7 @@ class MatchLauncher(QMainWindow):
             "blind_zone.enabled": self.blind_zone.isChecked(),
             "double_vulnerability.enabled": False,
             "double_vulnerability.trigger_mode": str(self.vulnerability_mode.currentData()),
+            "calibration.strategy": str(self.calibration_strategy.currentData()),
             "calibration.points_per_layer": self.points_per_layer.value(),
             "calibration.run_after_save": self.run_after_save.isChecked(),
             "serial.port": port or "/dev/ttyUSB0",
@@ -1504,6 +1538,16 @@ class MatchLauncher(QMainWindow):
     def _start_process(self, kind):
         if self._process_is_running():
             QMessageBox.warning(self, "程序正在运行", "请先停止当前标定或比赛程序。")
+            return
+        if self.calibration_strategy.currentData() != "two_layer_mask":
+            if not self._save_configuration(show_message=False):
+                return
+            message = (
+                "当前选择了三维 PnP。启动台已保存策略选择，但三维地标配对、PnP 求解和"
+                "比赛地形投影尚未接入；为避免误用双层矩阵，本次没有启动程序。"
+            )
+            self._append_log(message)
+            QMessageBox.warning(self, "三维标定尚未接入", message)
             return
         if kind != 'calibration':
             side = 'R' if self.red_side.isChecked() else 'B'

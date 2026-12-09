@@ -39,6 +39,7 @@ algorithm:
     predict_seconds: 0.8  # 短时丢失使用真实 dt 卡尔曼外推，之后才进入盲区点
 
 calibration:
+  strategy: 'two_layer_mask'  # 双层掩码或三维 PnP；三维链路接入前不可用于标定/比赛启动
   points_per_layer: 6  # 每个高度层的标定点数量，至少4；大于4时使用多点拟合
   run_after_save: true  # 手动标定保存后自动启动 main.py；直接运行 main.py 可跳过重新标定
 
