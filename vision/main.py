@@ -258,7 +258,11 @@ report_runtime_status(
     serial_error=serial_error,
     referee_transport=referee_mode,
 )
-record_video = bool(config.get('global', {}).get('save_img', False))
+record_video = bool(
+    config.get('recording', {}).get(
+        'enabled', config.get('global', {}).get('save_img', False)
+    )
+)
 recording_config = config.get('recording', {})
 recording_fps = float(recording_config.get('fps', 20.0))
 recording_codec = str(recording_config.get('codec', 'h264_nvenc'))

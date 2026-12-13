@@ -1029,7 +1029,10 @@ class MatchLauncher(QMainWindow):
             self.config.get("algorithm", {}).get("mode", "legacy"),
         )
         self.multi_car.setChecked(bool(global_config.get("multi_car_recognition", True)))
-        self.record_video_checkbox.setChecked(bool(global_config.get("save_img", False)))
+        recording_config = self.config.get("recording", {})
+        self.record_video_checkbox.setChecked(
+            bool(recording_config.get("enabled", global_config.get("save_img", False)))
+        )
         self._initialize_recording_path()
         self.blind_zone.setChecked(bool(self.config.get("blind_zone", {}).get("enabled", True)))
         if self.config.get('_map_profile'):
@@ -1660,7 +1663,6 @@ class MatchLauncher(QMainWindow):
             "global.multi_car_recognition": self.multi_car.isChecked(),
             "global.use_serial": mode == "legacy_serial",
             "referee.transport": mode,
-            "global.save_img": self.record_video_checkbox.isChecked(),
             "recording.selected_root": str(recording_path),
             "global.test.video_path": self.test_video.text().strip(),
             "blind_zone.enabled": self.blind_zone.isChecked(),
@@ -1675,6 +1677,11 @@ class MatchLauncher(QMainWindow):
             "camera_params.gain": float(self.gain.value()),
             "camera_params.device_serial": self.camera_serial.text().strip(),
         }
+        if "enabled" in self.config.get("recording", {}):
+            updates["recording.enabled"] = self.record_video_checkbox.isChecked()
+        else:
+            # 兼容尚未迁移到 recording.enabled 的旧版现场配置。
+            updates["global.save_img"] = self.record_video_checkbox.isChecked()
         if updates["calibration.strategy"] == "pnp_3d":
             updates.update({
                 "calibration.pnp.pairs_path": self.pnp_pairs_path.text().strip(),
@@ -1699,7 +1706,7 @@ class MatchLauncher(QMainWindow):
         self._append_log(
             f"配置已保存：己方{side_name}，输入={updates['global.camera_mode']}，"
             f"算法={updates['algorithm.mode']}，"
-            f"录像={'开' if updates['global.save_img'] else '关'}，"
+            f"录像={'开' if self.record_video_checkbox.isChecked() else '关'}，"
             f"录像目录={updates['recording.selected_root']}，"
             f"裁判通信={communication_name}"
         )

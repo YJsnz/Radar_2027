@@ -4,7 +4,6 @@ global:
   # 多车同时识别：true=本帧所有车 ROI 拼接批量装甲板识别；false=仅对置信度最高的一辆车走装甲板与滤波
   multi_car_recognition: true
   use_serial: false  # 兼容旧配置；实际通信方式由 referee.transport 决定
-  save_img: true  # 是否录制地图与相机识别视频（保留旧配置名）
   map_size: [2800, 1500]  # 战场地图尺寸
 
   test:
@@ -54,6 +53,7 @@ calibration:
     raycast: true
 
 recording:
+  enabled: false  # 启动比赛后自动录制相机画面与标定地图
   fps: 20.0  # 录像时间轴与目标帧率
   codec: 'h264_nvenc'  # 优先使用RTX硬件H.264；不可用时自动回退libx264/mp4v/MJPG
   camera_max_width: 2560  # 只缩小宽度超过上限的输入；MindVision 1280×1024保持原尺寸

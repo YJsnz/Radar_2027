@@ -203,7 +203,7 @@ python3 config_editor.py       # 单独改配置
 | 相机类型 | 迈德威视 MV-SUA133GC-T / 海康工业相机 / USB 相机 / 测试视频或图片 |
 | 相机序列号 | 仅海康模式使用；迈德威视模式取 SDK 枚举的第一台相机 |
 | 曝光 / 增益 | 迈德威视可设曝光时间；旧 dB 增益控件仅用于海康模式 |
-| 录制视觉画面 + 标定地图 | 启动比赛后自动录制 |
+| 录制视觉画面 + 标定地图 | 对应 `recording.enabled`，启动比赛后自动录制 |
 | 录像目录 | 优先扫描已挂载可写的外接硬盘，未检测到则用项目内 `save_img/`。可手动「选择录像存储目录」 |
 | 通信方式 | 无线电 ROS2（比赛默认）/ 传统串口 |
 
@@ -271,7 +271,7 @@ python3 config_editor.py       # 单独改配置
 | `global` | 己方阵营、相机模式、多车识别开关、地图尺寸、测试模式视频路径 |
 | `algorithm` | 链路选择（`legacy` / `hkust_tracker`）、轨迹器阈值、ROI 尺寸、身份判定、丢失预测 |
 | `calibration` | 每层点数、保存后是否自动进比赛 |
-| `recording` | 帧率、编码器、分辨率上限、队列深度、外接盘优先策略与目录 |
+| `recording` | 录制总开关、帧率、编码器、分辨率上限、队列深度、外接盘优先策略与目录 |
 | `projection` | 投影点来源（`car_bottom` / `armor_bottom`）与比例系数 |
 | `inference` | 两个模型的输入尺寸、装甲板置信度阈值 |
 | `armor_selection` | 车框内多个装甲板的取舍（`center` / `confidence`） |
@@ -300,6 +300,8 @@ python3 config_editor.py       # 单独改配置
 ## 10 录像存储
 
 双路编码：相机画面按比例压到 `camera_max_width: 2560`，地图压到 `map_max_width: 1920`，都走 `h264_nvenc` 硬件编码，不可用时依次回退 `libx264` / `mp4v` / `MJPG`。
+
+所有视觉录像开关与编码、队列、存储配置集中在 `recording` 段；`enabled: false` 时不创建视觉录像。启动台的“录制视觉画面 + 标定地图”开关读写 `recording.enabled`。旧配置若只有 `global.save_img`，运行与启动台仍会兼容读取并保存旧字段。
 
 `queue_size: 4` 是约 0.2 秒的短缓冲，用来吸收编码抖动 — 只有队列满了才算真正的录像丢帧。主循环偶发停顿时允许在 `max_catchup_seconds: 1.0` 内补齐时间轴，避免成片时长被压缩。
 
