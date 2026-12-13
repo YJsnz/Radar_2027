@@ -1108,6 +1108,14 @@ function radarRobotOrderForSide(side) {
 }
 
 function resolveRadarOwnSide(fusion = {}, serial = {}) {
+  // The selector reflects the configured side in manual mode and the
+  // effective side in intelligent mode. Prefer it over cached referee
+  // observations, which may survive a disconnected serial port.
+  const displayedSide = $("radioSide")?.value ||
+    get(state.latest, ["configured", "radio_side"], "") ||
+    get(state.latest, ["effective", "radio_side"], "");
+  if (displayedSide) return normalizeRadarSide(displayedSide);
+
   const refereeSide = fusion.detected_side || serial.detected_radio_side;
   if (refereeSide) return normalizeRadarSide(refereeSide);
 
@@ -1116,8 +1124,7 @@ function resolveRadarOwnSide(fusion = {}, serial = {}) {
   // the vision launcher's configured side and must drive the map orientation.
   const visionSide = fusion.side_source === "vision" ? fusion.side : "";
   return normalizeRadarSide(
-    visionSide || serial.effective_radio_side || fusion.side ||
-    get(state.latest, ["effective", "radio_side"], "") || $("radioSide")?.value
+    visionSide || serial.effective_radio_side || fusion.side
   );
 }
 
@@ -1181,7 +1188,9 @@ function updateRadarMapAssetStatus(vision) {
   const matched = radarVisionMapMatches(binding);
   label.textContent = radarMapProfileError || (binding && !matched
     ? "视觉地图档案不匹配，已隐藏该视觉图层及其最终点"
-    : matched ? "2027 V1.0.0 · 视觉档案匹配，现场精度待验收"
+    : matched && vision?.test_only === true
+      ? "测试专用 PnP · 仅展示，0x0305 坐标发送已禁用"
+      : matched ? "2027 V1.0.0 · 视觉档案匹配，现场精度待验收"
       : "2027 V1.0.0 · 尚无配套视觉标定，仅显示无线电等有效来源");
   label.className = `map-asset-status ${radarMapProfileError || (binding && !matched) ? "bad" : ""}`;
 }

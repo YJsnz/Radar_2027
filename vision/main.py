@@ -249,7 +249,7 @@ if referee_mode == 'legacy_serial' and not test_only_pnp_pose:
 else:
     ser1 = None
     if test_only_pnp_pose:
-        print("测试专用 PnP 位姿：已关闭裁判串口和 ROS 遥测发布")
+        print("测试专用 PnP 位姿：关闭裁判串口和发送命令，仅发布 Dashboard 展示遥测")
     else:
         print("裁判通信模式: radio_ros（本项目不会打开裁判串口）")
 report_runtime_status(
@@ -1741,6 +1741,7 @@ def ser_send():
                     telemetry = build_vision_telemetry(
                         side=state,
                         send_map=send_map,
+                        test_only=test_only_pnp_pose,
                         valid_names=set(valid_send_names),
                         guess_list=guess_list,
                         occlusion_names=occlusion_names,
@@ -1753,7 +1754,7 @@ def ser_send():
                                      else config['filter']['type']),
                     )
                     referee_transport.publish_telemetry(telemetry)
-            else:
+            elif not test_only_pnp_pose:
                 ser_data = build_data_radar_all(send_map, state)
                 packet, seq = build_send_packet(ser_data, seq, [0x03, 0x05])
                 ser1.write(packet)
@@ -2017,13 +2018,19 @@ def handle_radio_referee_message(message_type, payload):
     )
 
 
-if referee_mode == 'radio_ros' and not test_only_pnp_pose:
+if referee_mode == 'radio_ros':
     referee_transport = RefereeTransport.create(
-        referee_mode, state, on_referee_message=handle_radio_referee_message
+        referee_mode,
+        state,
+        on_referee_message=handle_radio_referee_message,
+        telemetry_only=test_only_pnp_pose,
     )
     try:
         referee_transport.start()
-        print('radio_ros 本地桥接已启动，等待 shark-radar-radio 状态心跳；裁判串口由无线电侧独占')
+        if test_only_pnp_pose:
+            print('测试专用 PnP：仅发布 Dashboard 展示遥测，不订阅裁判状态或发布命令')
+        else:
+            print('radio_ros 本地桥接已启动，等待 shark-radar-radio 状态心跳；裁判串口由无线电侧独占')
         report_runtime_status(radio_ros_connected=False, radio_ros_error=None)
     except Exception as error:
         print(f'radio_ros 裁判通信降级，视觉推理继续运行: {error}')
@@ -2118,7 +2125,7 @@ else:
     print("跳过视觉项目串口接收线程")
 
 # 两种模式都运行坐标/策略线程；radio_ros 只发布结构化遥测与语义请求。
-if (referee_mode == 'radio_ros' and not test_only_pnp_pose) or ser1 is not None:
+if (referee_mode == 'radio_ros' and referee_transport is not None) or ser1 is not None:
     thread_list = threading.Thread(target=ser_send, daemon=True)
     thread_list.start()
 else:
