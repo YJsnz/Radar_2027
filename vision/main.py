@@ -97,16 +97,43 @@ with open("config.yaml", "r", encoding="utf-8") as f:  # 指定 UTF-8 编码
     config = yaml.safe_load(f)
 config = apply_map_runtime(config)
 calibration_strategy = config.get('calibration', {}).get('strategy', 'two_layer_mask')
-if calibration_strategy != 'two_layer_mask':
+if calibration_strategy not in ('two_layer_mask', 'pnp_3d'):
     raise SystemExit(
-        f"当前标定策略 {calibration_strategy!r} 尚未接入比赛投影；"
-        "请在启动台切回“双层掩码”后再启动比赛。"
+        f"未知标定策略 {calibration_strategy!r}；"
+        "请在启动台选择“双层掩码”或“三维 PnP”。"
     )
 test_config = config.get('global', {}).get('test', {})
 use_test_image = isinstance(test_config, dict) and bool(test_config.get('use_test_image', False))
 camera_mode = 'test' if use_test_image else config['global']['camera_mode']
 
+_pnp_pose_document = None
+_pnp_pose_path = None
+if calibration_strategy == 'pnp_3d':
+    _project_root = Path(__file__).resolve().parents[1]
+    _pnp_config = config.get('calibration', {}).get('pnp', {})
+    _pnp_pose_text = str(_pnp_config.get(
+        'pose_path', 'tool/data/map2027/pnp-pose-{side}.json')).format(
+            side=config.get('global', {}).get('state', 'B'))
+    _pnp_pose_path = Path(_pnp_pose_text).expanduser()
+    if not _pnp_pose_path.is_absolute():
+        _pnp_pose_path = (_project_root / _pnp_pose_path).resolve()
+    try:
+        _pnp_pose_document = json.loads(_pnp_pose_path.read_text(encoding='utf-8'))
+    except (OSError, json.JSONDecodeError) as error:
+        raise SystemExit(f"PnP 位姿文件不可用 {_pnp_pose_path}: {error}") from error
+    if (_pnp_pose_document.get('schema') != 'ysu.radar.pnp_pose.v1'
+            or _pnp_pose_document.get('side') != config.get('global', {}).get('state', 'B')):
+        raise SystemExit('PnP 位姿格式或阵营与当前运行配置不匹配')
+    if _pnp_pose_document.get('test_only') and camera_mode != 'test':
+        reasons = '；'.join(_pnp_pose_document.get('test_only_reasons', [])) or '位姿未审核'
+        raise SystemExit(
+            f"拒绝将测试专用 PnP 位姿接入相机比赛模式：{reasons}。"
+            "请切换回测试图像/测试视频，或完成现场配对与独立验收。"
+        )
+test_only_pnp_pose = bool(_pnp_pose_document and _pnp_pose_document.get('test_only'))
+
 _runtime_status_error_reported = False
+pnp_runtime_projection = None
 
 
 def report_runtime_status(**values):
@@ -135,7 +162,7 @@ for handled_signal in (signal.SIGINT, signal.SIGTERM):
 
 referee_mode = normalize_transport_mode(config.get('referee', {}).get('transport', 'radio_ros'))
 telemetry_rate_hz = min(max(float(config.get('referee', {}).get('telemetry_rate_hz', 20.0)), 1.0), 30.0)
-serial_requested = referee_mode == 'legacy_serial'
+serial_requested = referee_mode == 'legacy_serial' and not test_only_pnp_pose
 referee_transport = None
 match_run_id = str(os.environ.get('SHARK_MATCH_RUN_ID', '') or '').strip()
 if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,87}', match_run_id):
@@ -162,12 +189,13 @@ main_program_start_time = time.time()
 
 state = config['global']['state']  # R:红方/B:蓝方
 active_map_binding = map_binding(config, state)
-try:
-    validate_map_calibration(config['paths']['calibration']['red' if state == 'R' else 'blue'], active_map_binding)
-except ValueError as error:
-    print(f'拒绝启动比赛定位：{error}')
-    report_runtime_status(phase='blocked', camera_ready=False, camera_error=str(error), recording=False)
-    sys.exit(2)
+if calibration_strategy == 'two_layer_mask':
+    try:
+        validate_map_calibration(config['paths']['calibration']['red' if state == 'R' else 'blue'], active_map_binding)
+    except ValueError as error:
+        print(f'拒绝启动比赛定位：{error}')
+        report_runtime_status(phase='blocked', camera_ready=False, camera_error=str(error), recording=False)
+        sys.exit(2)
 algorithm_mode = str(config.get('algorithm', {}).get('mode', 'legacy')).lower()
 if algorithm_mode not in ('hkust_tracker', 'legacy'):
     print(f"未知算法模式 {algorithm_mode}，已回退到 legacy（2131aef 视觉链路）")
@@ -193,7 +221,7 @@ if runtime_camera_intrinsics is not None and not runtime_camera_intrinsics.value
 if runtime_camera_intrinsics is not None and camera_mode != 'mindvision':
     raise ValueError('已启用的 MV-SUA133GC-T 内参只能用于 mindvision 相机输入')
 serial_error = None
-if referee_mode == 'legacy_serial':
+if referee_mode == 'legacy_serial' and not test_only_pnp_pose:
     try:
         ser1 = serial.Serial(
             config['serial']['port'],
@@ -208,7 +236,10 @@ if referee_mode == 'legacy_serial':
         config['global']['use_serial'] = False  # 自动禁用旧串口功能
 else:
     ser1 = None
-    print("裁判通信模式: radio_ros（本项目不会打开裁判串口）")
+    if test_only_pnp_pose:
+        print("测试专用 PnP 位姿：已关闭裁判串口和 ROS 遥测发布")
+    else:
+        print("裁判通信模式: radio_ros（本项目不会打开裁判串口）")
 report_runtime_status(
     serial_enabled=serial_requested,
     serial_open=ser1 is not None,
@@ -471,6 +502,10 @@ def _same_car_box(car_box, cached_box):
 
 
 def project_image_point_to_map(point_x, point_y):
+    if calibration_strategy == 'pnp_3d':
+        if pnp_runtime_projection is None:
+            return None
+        return pnp_runtime_projection.project(point_x, point_y)
     """Project an image anchor without converting out-of-map results to edge points."""
     if (not np.isfinite(point_x) or not np.isfinite(point_y)
             or point_x < 0 or point_x >= img_x
@@ -579,19 +614,22 @@ def apply_occlusion_hold(filtered_data):
     return merged
 
 # 文件路径配置
-if state == 'R':
+if calibration_strategy == 'two_layer_mask' and state == 'R':
     loaded_arrays = np.load(config['paths']['calibration']['red'])
     map_image = cv2.imread(config['paths']['map_images']['red'])
-else:
+elif calibration_strategy == 'two_layer_mask':
     loaded_arrays = np.load(config['paths']['calibration']['blue'])
     map_image = cv2.imread(config['paths']['map_images']['blue'])
+else:
+    loaded_arrays = (None, None)
+    map_image = cv2.imread(config['paths']['map_images']['red' if state == 'R' else 'blue'])
 
 mask_image = cv2.imread(config['paths']['map_images']['mask'])
 map_backup = cv2.imread(config['paths']['map_images']['backup'])
 
 # 导入战场每个高度的不同仿射变化矩阵
-M_ground = loaded_arrays[0]  # 地面层、公路层
-M_height_r = loaded_arrays[1]  # 中央高地
+M_ground = loaded_arrays[0] if calibration_strategy == 'two_layer_mask' else None
+M_height_r = loaded_arrays[1] if calibration_strategy == 'two_layer_mask' else None
 
 # 确定地图画面像素，保证不会溢出
 height, width = mask_image.shape[:2]
@@ -1967,7 +2005,7 @@ def handle_radio_referee_message(message_type, payload):
     )
 
 
-if referee_mode == 'radio_ros':
+if referee_mode == 'radio_ros' and not test_only_pnp_pose:
     referee_transport = RefereeTransport.create(
         referee_mode, state, on_referee_message=handle_radio_referee_message
     )
@@ -2068,7 +2106,7 @@ else:
     print("跳过视觉项目串口接收线程")
 
 # 两种模式都运行坐标/策略线程；radio_ros 只发布结构化遥测与语义请求。
-if referee_mode == 'radio_ros' or ser1 is not None:
+if (referee_mode == 'radio_ros' and not test_only_pnp_pose) or ser1 is not None:
     thread_list = threading.Thread(target=ser_send, daemon=True)
     thread_list.start()
 else:
@@ -2177,6 +2215,43 @@ img0 = initial_camera_frame
 img_y = img0.shape[0]
 img_x = img0.shape[1]
 print(img0.shape)
+if calibration_strategy == 'pnp_3d':
+    try:
+        from pnp_runtime import PnPTerrainRuntime
+
+        pnp_runtime_projection = PnPTerrainRuntime(
+            _pnp_pose_path,
+            state,
+            (img_x, img_y),
+            allow_test_only=(camera_mode == 'test'),
+            expected_pairs_path=_pnp_config.get(
+                'pairs_path', 'tool/data/map2027/step-landmarks-v1.json'),
+            expected_intrinsics_session=_pnp_config.get(
+                'intrinsics_session', 'tool/data/intrinsics/20261119T092303Z-c2e877ea'),
+            pixel_domain=(
+                'undistorted'
+                if runtime_camera_intrinsics is not None
+                or (camera_mode == 'test' and _pnp_config.get('undistorted_pixels', False))
+                else 'raw_distorted'
+            ),
+        )
+        print(
+            f"PnP 地形投影已启用：side={state}，图像={img_x}×{img_y}，"
+            f"test_only={_pnp_pose_document.get('test_only')}；"
+            "完整场地网格已加载，使用每个像素射线的第一可见交点"
+        )
+    except (ValueError, OSError, RuntimeError) as error:
+        detail = f"PnP 地形投影初始化失败：{error}"
+        print(detail)
+        set_camera_error(detail)
+        report_runtime_status(
+            phase="blocked",
+            stopped_at=time.time(),
+            camera_ready=False,
+            camera_error=detail,
+            recording=False,
+        )
+        sys.exit(2)
 report_runtime_status(
     phase="running",
     camera_ready=True,

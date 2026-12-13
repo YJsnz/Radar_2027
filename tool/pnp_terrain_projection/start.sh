@@ -12,6 +12,7 @@ usage() {
 用法：./tool/pnp_terrain_projection/start.sh <命令> [参数]
 
 命令：
+  solve [参数]   读取地标 JSON 与内参采集会话，解算并输出 PnP 位姿
   simulate [参数] 运行合成地标 PnP 鲁棒性检查
   validate [参数] 运行 PnP 到完整地形网格的合成端到端检查
   api-check       检查求交 API 及依赖导入（不加载大网格）
@@ -26,6 +27,7 @@ command_name=$1
 shift
 cd "$PROJECT_ROOT"
 case "$command_name" in
+    solve) exec "$PYTHON" -m tool.pnp_terrain_projection.solve_2027_landmarks "$@" ;;
     simulate) exec "$PYTHON" -m tool.pnp_terrain_projection.simulate_2027_landmark_pnp "$@" ;;
     validate) exec "$PYTHON" -m tool.pnp_terrain_projection.validate_2027_pnp_terrain_projection "$@" ;;
     api-check) exec "$PYTHON" -c 'from tool.pnp_terrain_projection.pnp_terrain_projector import build_default_projector; print("PnP 地形求交 API 可导入；完整网格尚未加载")' ;;

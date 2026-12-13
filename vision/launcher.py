@@ -75,6 +75,7 @@ from camera_calibration import validate_map_calibration
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent
+REPO_ROOT = PROJECT_ROOT.parent
 CONFIG_PATH = PROJECT_ROOT / "config.yaml"
 RADIO_CONFIG_PATH = PROJECT_ROOT.parent / "radio" / "apps" / "match_rx" / "config.yaml"
 RADIO_DEVICE_DISCOVERY_SCRIPT = PROJECT_ROOT / "radio_device_discovery.py"
@@ -702,6 +703,47 @@ class MatchLauncher(QMainWindow):
         self.calibration_strategy_status.setWordWrap(True)
         calibration_form.addRow(self.calibration_strategy_status)
 
+        pnp_config = self.config.get("calibration", {}).get("pnp", {})
+        self.pnp_pairs_path = QLineEdit(str(pnp_config.get(
+            "pairs_path", "tool/data/map2027/step-landmarks-v1.json")))
+        self.pnp_pairs_browse = QPushButton("选择…")
+        self.pnp_pairs_browse.clicked.connect(self._browse_pnp_pairs)
+        calibration_form.addRow("PnP 地标配对 JSON", self._make_path_row(
+            self.pnp_pairs_path, self.pnp_pairs_browse))
+
+        self.pnp_intrinsics_session = QLineEdit(str(pnp_config.get(
+            "intrinsics_session", "tool/data/intrinsics/20261119T092303Z-c2e877ea")))
+        self.pnp_intrinsics_browse = QPushButton("选择…")
+        self.pnp_intrinsics_browse.clicked.connect(self._browse_pnp_intrinsics)
+        calibration_form.addRow("候选内参采集目录", self._make_path_row(
+            self.pnp_intrinsics_session, self.pnp_intrinsics_browse))
+
+        self.pnp_pose_path = QLineEdit(str(pnp_config.get(
+            "pose_path", "tool/data/map2027/pnp-pose-{side}.json")))
+        self.pnp_pose_browse = QPushButton("保存到…")
+        self.pnp_pose_browse.clicked.connect(self._browse_pnp_pose)
+        calibration_form.addRow("PnP 位姿输出", self._make_path_row(
+            self.pnp_pose_path, self.pnp_pose_browse))
+
+        self.pnp_allow_intrinsics_resize = QCheckBox(
+            "允许按图片尺寸缩放 K（仅测试，不能用于现场验收）")
+        self.pnp_allow_intrinsics_resize.setChecked(bool(
+            pnp_config.get("allow_intrinsics_resize", True)))
+        calibration_form.addRow("内参尺寸", self.pnp_allow_intrinsics_resize)
+        self.pnp_allow_test_fallback = QCheckBox(
+            "RANSAC 失败时允许全拟合点回退（仅测试）")
+        self.pnp_allow_test_fallback.setChecked(bool(
+            pnp_config.get("allow_test_fallback", True)))
+        calibration_form.addRow("测试回退", self.pnp_allow_test_fallback)
+        self.pnp_undistorted_pixels = QCheckBox(
+            "配对像素来自同一 K 的 remap 输出（使用零 D）")
+        self.pnp_undistorted_pixels.setChecked(bool(
+            pnp_config.get("undistorted_pixels", False)))
+        calibration_form.addRow("像素图像域", self.pnp_undistorted_pixels)
+        self.pnp_raycast = QCheckBox("求解后加载完整场地网格，验证像素到地形首交（内存占用较大）")
+        self.pnp_raycast.setChecked(bool(pnp_config.get("raycast", True)))
+        calibration_form.addRow("求交验证", self.pnp_raycast)
+
         self.map_profile_status = QLabel()
         self.map_profile_status.setWordWrap(True)
         calibration_form.addRow('地图档案', self.map_profile_status)
@@ -1003,6 +1045,20 @@ class MatchLauncher(QMainWindow):
         )
         self.points_per_layer.setValue(int(calibration_config.get("points_per_layer", 4)))
         self.run_after_save.setChecked(bool(calibration_config.get("run_after_save", True)))
+        pnp_config = calibration_config.get("pnp", {})
+        self.pnp_pairs_path.setText(str(pnp_config.get(
+            "pairs_path", "tool/data/map2027/step-landmarks-v1.json")))
+        self.pnp_intrinsics_session.setText(str(pnp_config.get(
+            "intrinsics_session", "tool/data/intrinsics/20261119T092303Z-c2e877ea")))
+        self.pnp_pose_path.setText(str(pnp_config.get(
+            "pose_path", "tool/data/map2027/pnp-pose-{side}.json")))
+        self.pnp_allow_intrinsics_resize.setChecked(bool(
+            pnp_config.get("allow_intrinsics_resize", True)))
+        self.pnp_allow_test_fallback.setChecked(bool(
+            pnp_config.get("allow_test_fallback", True)))
+        self.pnp_undistorted_pixels.setChecked(bool(
+            pnp_config.get("undistorted_pixels", False)))
+        self.pnp_raycast.setChecked(bool(pnp_config.get("raycast", True)))
         self._refresh_calibration_presets()
         self._update_calibration_strategy_fields()
         test_config = global_config.get("test", {})
@@ -1337,19 +1393,29 @@ class MatchLauncher(QMainWindow):
     def _update_calibration_strategy_fields(self, *_):
         strategy = str(self.calibration_strategy.currentData() or "two_layer_mask")
         two_layer_enabled = strategy == "two_layer_mask"
+        pnp_enabled = strategy == "pnp_3d"
         map_profile_enabled = bool(self.config.get("_map_profile"))
         self.calibration_preset.setEnabled(two_layer_enabled)
         self.refresh_presets_button.setEnabled(two_layer_enabled)
         self.points_per_layer.setEnabled(two_layer_enabled and not map_profile_enabled)
         self.run_after_save.setEnabled(two_layer_enabled)
+        for control in (
+            self.pnp_pairs_path, self.pnp_pairs_browse,
+            self.pnp_intrinsics_session, self.pnp_intrinsics_browse,
+            self.pnp_pose_path, self.pnp_pose_browse,
+            self.pnp_allow_intrinsics_resize, self.pnp_allow_test_fallback,
+            self.pnp_undistorted_pixels, self.pnp_raycast,
+        ):
+            control.setEnabled(pnp_enabled)
         if two_layer_enabled:
             self.calibration_strategy_status.setText(
                 "当前可用：按己方地图预制采集两层图像对应点，并使用双层掩码投影。"
             )
         else:
             self.calibration_strategy_status.setText(
-                "研发验证中：三维地标配对、PnP 求解和比赛地形投影尚未接入启动台。"
-                "该选项会保存，但暂不能启动标定或比赛流程。"
+                "研发验证：标定按钮会解算配对点并保存 PnP 位姿；可选加载完整 3D 网格做像素首交。"
+                "旧赛季照片、缩放内参或全点回退生成的位姿仅允许在测试图像/测试视频中运行，"
+                "不能用于现场精度验收。"
             )
 
     def _update_mode_fields(self):
@@ -1457,6 +1523,42 @@ class MatchLauncher(QMainWindow):
             selected = PROJECT_ROOT / selected
         return selected.resolve()
 
+    @staticmethod
+    def _absolute_repo_path(value):
+        selected = Path(str(value).strip()).expanduser()
+        return selected.resolve() if selected.is_absolute() else (REPO_ROOT / selected).resolve()
+
+    @staticmethod
+    def _make_path_row(line_edit, browse_button):
+        row = QWidget()
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+        layout.addWidget(line_edit, 1)
+        layout.addWidget(browse_button)
+        return row
+
+    def _browse_pnp_pairs(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "选择地标配对 JSON", str(self._absolute_repo_path(self.pnp_pairs_path.text())),
+            "JSON 文件 (*.json)")
+        if path:
+            self.pnp_pairs_path.setText(str(Path(path).resolve()))
+
+    def _browse_pnp_intrinsics(self):
+        path = QFileDialog.getExistingDirectory(
+            self, "选择内参采集目录", str(self._absolute_repo_path(self.pnp_intrinsics_session.text())),
+            QFileDialog.ShowDirsOnly)
+        if path:
+            self.pnp_intrinsics_session.setText(str(Path(path).resolve()))
+
+    def _browse_pnp_pose(self):
+        path, _ = QFileDialog.getSaveFileName(
+            self, "PnP 位姿输出文件", str(self._absolute_repo_path(self.pnp_pose_path.text())),
+            "JSON 文件 (*.json)")
+        if path:
+            self.pnp_pose_path.setText(str(Path(path).resolve()))
+
     def _browse_recording_directory(self):
         initial = self._normalized_recording_path() or self._configured_default_recording_root()
         directory = QFileDialog.getExistingDirectory(
@@ -1506,6 +1608,13 @@ class MatchLauncher(QMainWindow):
             "calibration.strategy": str(self.calibration_strategy.currentData()),
             "calibration.points_per_layer": self.points_per_layer.value(),
             "calibration.run_after_save": self.run_after_save.isChecked(),
+            "calibration.pnp.pairs_path": self.pnp_pairs_path.text().strip(),
+            "calibration.pnp.intrinsics_session": self.pnp_intrinsics_session.text().strip(),
+            "calibration.pnp.pose_path": self.pnp_pose_path.text().strip(),
+            "calibration.pnp.allow_intrinsics_resize": self.pnp_allow_intrinsics_resize.isChecked(),
+            "calibration.pnp.allow_test_fallback": self.pnp_allow_test_fallback.isChecked(),
+            "calibration.pnp.undistorted_pixels": self.pnp_undistorted_pixels.isChecked(),
+            "calibration.pnp.raycast": self.pnp_raycast.isChecked(),
             "serial.port": port or "/dev/ttyUSB0",
             "filter.type": str(self.filter_type.currentData()),
             "camera_params.exposure_time": float(self.exposure.value()),
@@ -1539,18 +1648,13 @@ class MatchLauncher(QMainWindow):
         if self._process_is_running():
             QMessageBox.warning(self, "程序正在运行", "请先停止当前标定或比赛程序。")
             return
-        if self.calibration_strategy.currentData() != "two_layer_mask":
-            if not self._save_configuration(show_message=False):
-                return
-            message = (
-                "当前选择了三维 PnP。启动台已保存策略选择，但三维地标配对、PnP 求解和"
-                "比赛地形投影尚未接入；为避免误用双层矩阵，本次没有启动程序。"
-            )
-            self._append_log(message)
-            QMessageBox.warning(self, "三维标定尚未接入", message)
+        strategy = str(self.calibration_strategy.currentData() or "two_layer_mask")
+        if strategy not in ("two_layer_mask", "pnp_3d"):
+            QMessageBox.warning(self, "标定策略无效", f"未知标定策略：{strategy}")
             return
-        if kind != 'calibration':
-            side = 'R' if self.red_side.isChecked() else 'B'
+        side = 'R' if self.red_side.isChecked() else 'B'
+        is_pnp_solver = strategy == "pnp_3d" and kind == "calibration"
+        if kind != 'calibration' and strategy == "two_layer_mask":
             try:
                 validate_map_calibration(self.config['paths']['calibration']['red' if side == 'R' else 'blue'], map_binding(self.config, side))
             except ValueError as error:
@@ -1561,10 +1665,38 @@ class MatchLauncher(QMainWindow):
             return
 
         clear_runtime_status()
-        script_name = "calibration.py" if kind == "calibration" else "main.py"
+        process_args = ["-u", "calibration.py" if kind == "calibration" else "main.py"]
+        process_directory = PROJECT_ROOT
+        if is_pnp_solver:
+            pairs_path = self._absolute_repo_path(self.pnp_pairs_path.text())
+            intrinsics_session = self._absolute_repo_path(self.pnp_intrinsics_session.text())
+            output_template = self.pnp_pose_path.text().strip() or "tool/data/map2027/pnp-pose-{side}.json"
+            output_path = str(self._absolute_repo_path(output_template)).format(side=side)
+            if not pairs_path.is_file():
+                QMessageBox.warning(self, "无法求解 PnP", f"地标配对文件不存在：\n{pairs_path}")
+                return
+            if not (intrinsics_session / "session.json").is_file():
+                QMessageBox.warning(self, "无法求解 PnP", f"内参采集目录缺少 session.json：\n{intrinsics_session}")
+                return
+            process_args = [
+                "-u", "-m", "tool.pnp_terrain_projection.solve_2027_landmarks",
+                "--pairs", str(pairs_path),
+                "--intrinsics-session", str(intrinsics_session),
+                "--output", output_path,
+                "--side", side,
+            ]
+            if self.pnp_allow_intrinsics_resize.isChecked():
+                process_args.append("--allow-intrinsics-resize")
+            if self.pnp_allow_test_fallback.isChecked():
+                process_args.append("--allow-test-fallback")
+            if self.pnp_undistorted_pixels.isChecked():
+                process_args.append("--undistorted-pixels")
+            if self.pnp_raycast.isChecked():
+                process_args.append("--raycast")
+            process_directory = REPO_ROOT
         self.process = QProcess(self)
         self.process_kind = kind
-        self.process.setWorkingDirectory(str(PROJECT_ROOT))
+        self.process.setWorkingDirectory(str(process_directory))
         self.process.setProcessChannelMode(QProcess.MergedChannels)
         environment = QProcessEnvironment.systemEnvironment()
         environment.insert("PYTHONUNBUFFERED", "1")
@@ -1572,7 +1704,7 @@ class MatchLauncher(QMainWindow):
             environment.remove("QT_SCALE_FACTOR")
         else:
             environment.insert("QT_SCALE_FACTOR", _QT_SCALE_FACTOR_FROM_PARENT)
-        if kind == "calibration":
+        if kind == "calibration" and not is_pnp_solver:
             preset_name = str(self.calibration_preset.currentData() or "").strip()
             if preset_name:
                 environment.insert(PRESET_ENVIRONMENT_VARIABLE, preset_name)
@@ -1581,9 +1713,10 @@ class MatchLauncher(QMainWindow):
         self.process.started.connect(self._process_started)
         self.process.finished.connect(self._process_finished)
         self.process.errorOccurred.connect(self._process_error)
-        self.process.start(sys.executable, ["-u", script_name])
+        self.process.start(sys.executable, process_args)
         self._set_action_state(True)
-        action = "标定" if kind == "calibration" else "比赛主程序"
+        action = "PnP 求解与网格首交验证" if is_pnp_solver else (
+            "标定" if kind == "calibration" else "比赛主程序")
         self._append_log(f"正在启动{action}...")
         self._poll_status()
 

@@ -103,6 +103,29 @@ results = projector.project_pixels(
 
 本机运行条件：Python、PyQt5、VTK、NumPy；启动脚本优先使用 `vision/.venv/`。输出路径默认在被 Git 忽略的 `tool/data/map2027/`，请通过保存对话框确认实际文件位置。
 
+### 2027 PnP 求解与比赛投影接入
+
+启动台“标定策略”选择“三维 PnP”后：
+
+1. 选择已保存的地标配对 JSON 和内参采集会话，点击“标定”。
+2. 工具按 `role=fit` 的点执行 `solvePnPRansac` 与 LM 精化，用 `role=check` 点独立计算重投影误差；输出每个点的重投影叠加图和阵营专用位姿 JSON。
+3. 可以勾选“求交验证”，加载完整场地网格，用图像像素、K/D、R/t 求首个可见三角面的交点，并保存阵营地图叠加图与逐点 JSON 结果。
+4. “比赛”入口按阵营加载位姿文件，检查图像尺寸、模型与 CAD 清单哈希后，将视觉锚点接入同一地形首交 API。无网格交点的检测不会作为有效位置进入滤波。
+
+位姿默认保存到 `tool/data/map2027/pnp-pose-{side}.json`。当前演练配对是 `2026_rehearsal`、未审核，且内参来源图像为 1280×1024、配对照片为 2440×1613；按尺寸缩放 K 和 RANSAC 失败后全点拟合，只能用于图像/视频测试。配对点若来自共享去畸变/remap 后的帧，要勾选对应像素域选项，此时求解器使用同一输出 K 和零 D；运行时会拒绝像素域不一致的位姿。生成的测试位姿在实时相机模式会被拒绝，且测试专用位姿不会开启裁判串口或 ROS 遥测。完整网格射线初始化实测峰值 RSS 约 1.43 GiB，首交阶段约 10 秒；需要为启动进程留出内存。
+
+等价命令行示例：
+
+```bash
+./tool/pnp_terrain_projection/start.sh solve \
+  --pairs tool/data/map2027/step-landmarks-v1.json \
+  --intrinsics-session tool/data/intrinsics/20261119T092303Z-c2e877ea \
+  --output 'tool/data/map2027/pnp-pose-{side}.json' \
+  --side B --allow-intrinsics-resize --allow-test-fallback --raycast
+```
+
+研发演练结果（2026-12-13）：使用本地候选 K/D 和旧赛季照片，缩放因子为 X=1.90625、Y=1.57520；RANSAC 未达到6个内点门槛，测试模式才使用9个拟合点回退，拟合 RMS 64.07 px；4 个检查点 RMS 52.24 px。配对像素中 11/13 条射线命中有效地图范围；但首交点相对配对 CAD 点的三维偏差 RMS 约10.57 m，说明本组点、图片和内参不匹配。该结果只证明数据能完成求解、首交与地图坐标计算，不证明位姿准确或可定位实际机器人。叠加图、逐点报告与生成位姿在本机忽略目录中，不随 Git 提交。
+
 端到端合成检查：
 
 ```bash
