@@ -117,8 +117,9 @@ def default_preset_name(side):
     return f'2027 V1.0.0 {"红方" if side == "R" else "蓝方"}候选六点/层'
 
 
-def snapshot_map_assets(config, side, recording_directory):
-    """归档原始素材及实际矩阵，避免后续重标覆盖录像的几何依据。"""
+def snapshot_map_assets(config, side, recording_directory, *,
+                        calibration_strategy='two_layer_mask', pnp_pose_path=None):
+    """归档当前定位方案的地图依据，避免后续更新覆盖录像几何依据。"""
     from camera_calibration import calibration_points_path, validate_map_calibration
 
     profile = config.get('_map_profile')
@@ -126,7 +127,14 @@ def snapshot_map_assets(config, side, recording_directory):
         return None
     binding = profile_binding(profile, side)
     matrix = Path(config['paths']['calibration']['red' if side == 'R' else 'blue'])
-    validate_map_calibration(matrix, binding)
+    pose_path = Path(pnp_pose_path).expanduser().resolve() if pnp_pose_path is not None else None
+    if calibration_strategy == 'two_layer_mask':
+        validate_map_calibration(matrix, binding)
+    elif calibration_strategy == 'pnp_3d':
+        if pose_path is None or not pose_path.is_file():
+            raise ValueError('三维 PnP 录像归档缺少当前阵营位姿文件')
+    else:
+        raise ValueError(f'未知标定策略：{calibration_strategy}')
     target = Path(recording_directory) / 'map_assets'
     target.mkdir(parents=True, exist_ok=True)
     source = Path(profile['_directory'])
@@ -138,8 +146,14 @@ def snapshot_map_assets(config, side, recording_directory):
     shutil.copy2(profile['_path'], target / 'profile.json')
     if profile_binding(load_profile(target / 'profile.json'), side) != binding:
         raise ValueError('录制开始时地图素材已变化，请重新加载并标定')
-    shutil.copy2(matrix, target / matrix.name)
-    shutil.copy2(calibration_points_path(matrix), target / calibration_points_path(matrix).name)
-    validate_map_calibration(target / matrix.name, binding)
+    if calibration_strategy == 'two_layer_mask':
+        shutil.copy2(matrix, target / matrix.name)
+        shutil.copy2(calibration_points_path(matrix), target / calibration_points_path(matrix).name)
+        validate_map_calibration(target / matrix.name, binding)
+        return {'directory': 'map_assets', 'map_binding': binding,
+                'calibration_file': matrix.name, 'calibration_sha256': file_sha256(target / matrix.name)}
+
+    shutil.copy2(pose_path, target / pose_path.name)
     return {'directory': 'map_assets', 'map_binding': binding,
-            'calibration_file': matrix.name, 'calibration_sha256': file_sha256(target / matrix.name)}
+            'pnp_pose_file': pose_path.name,
+            'pnp_pose_sha256': file_sha256(target / pose_path.name)}

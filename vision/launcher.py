@@ -724,6 +724,7 @@ class MatchLauncher(QMainWindow):
 
         self.pnp_pose_path = QLineEdit(str(pnp_config.get(
             "pose_path", "tool/data/map2027/pnp-pose-{side}.json")))
+        self.pnp_pose_path.textChanged.connect(self._update_calibration_strategy_fields)
         self.pnp_pose_browse = QPushButton("保存到…")
         self.pnp_pose_browse.clicked.connect(self._browse_pnp_pose)
         calibration_form.addRow("PnP 位姿输出", self._make_path_row(
@@ -990,6 +991,12 @@ class MatchLauncher(QMainWindow):
         )
         self.blue_side.toggled.connect(
             lambda checked: self._refresh_calibration_presets() if checked else None
+        )
+        self.red_side.toggled.connect(
+            lambda checked: self._update_calibration_strategy_fields() if checked else None
+        )
+        self.blue_side.toggled.connect(
+            lambda checked: self._update_calibration_strategy_fields() if checked else None
         )
         self.points_per_layer.valueChanged.connect(self._refresh_calibration_presets)
         self.calibration_strategy.currentIndexChanged.connect(
@@ -1424,6 +1431,8 @@ class MatchLauncher(QMainWindow):
         strategy = str(self.calibration_strategy.currentData() or "two_layer_mask")
         two_layer_enabled = strategy == "two_layer_mask"
         pnp_enabled = strategy == "pnp_3d"
+        side = "R" if self.red_side.isChecked() else "B"
+        side_name = "红方" if side == "R" else "蓝方"
         map_profile_enabled = bool(self.config.get("_map_profile"))
         self.calibration_preset.setEnabled(two_layer_enabled)
         self.refresh_presets_button.setEnabled(two_layer_enabled)
@@ -1439,11 +1448,19 @@ class MatchLauncher(QMainWindow):
             control.setEnabled(pnp_enabled)
         if two_layer_enabled:
             self.calibration_strategy_status.setText(
-                "当前可用：按己方地图预制采集两层图像对应点，并使用双层掩码投影。"
+                "双层掩码不读取 PnP 位姿文件；使用己方地图档案的两层矩阵进行投影。"
             )
         else:
+            try:
+                pose_path = self._pnp_pose_path_for_side(side)
+            except (IndexError, KeyError, ValueError) as error:
+                self.calibration_strategy_status.setText(f"三维 PnP 输出路径无效：{error}")
+                return
+            pose_status = "比赛所需位姿文件已存在" if pose_path.is_file() else "比赛所需位姿文件尚未生成"
             self.calibration_strategy_status.setText(
-                "研发验证：标定按钮会解算配对点并保存 PnP 位姿；可选加载完整 3D 网格做像素首交。"
+                f"三维 PnP：标定需地标配对 JSON 和内参会话，并生成 {side_name} 位姿；"
+                f"比赛需 {side_name} 位姿文件（{pose_status}：{pose_path}）。"
+                "可选加载完整 3D 网格做像素首交。"
                 "旧赛季照片、缩放内参或全点回退生成的位姿仅允许在测试图像/测试视频中运行，"
                 "不能用于现场精度验收。"
             )
@@ -1557,6 +1574,10 @@ class MatchLauncher(QMainWindow):
     def _absolute_repo_path(value):
         selected = Path(str(value).strip()).expanduser()
         return selected.resolve() if selected.is_absolute() else (REPO_ROOT / selected).resolve()
+
+    def _pnp_pose_path_for_side(self, side):
+        template = self.pnp_pose_path.text().strip() or "tool/data/map2027/pnp-pose-{side}.json"
+        return self._absolute_repo_path(template.format(side=side))
 
     @staticmethod
     def _make_path_row(line_edit, browse_button):
@@ -1684,12 +1705,29 @@ class MatchLauncher(QMainWindow):
             return
         side = 'R' if self.red_side.isChecked() else 'B'
         is_pnp_solver = strategy == "pnp_3d" and kind == "calibration"
+        pose_path = None
+        if strategy == "pnp_3d":
+            try:
+                pose_path = self._pnp_pose_path_for_side(side)
+            except (IndexError, KeyError, ValueError) as error:
+                QMessageBox.warning(self, "PnP 位姿路径无效", str(error))
+                return
         if kind != 'calibration' and strategy == "two_layer_mask":
             try:
                 validate_map_calibration(self.config['paths']['calibration']['red' if side == 'R' else 'blue'], map_binding(self.config, side))
             except ValueError as error:
                 self._append_log(str(error))
                 QMessageBox.warning(self, '请先完成新地图标定', str(error))
+                return
+        if kind != "calibration" and strategy == "pnp_3d":
+            if not pose_path.is_file():
+                side_name = "红方" if side == "R" else "蓝方"
+                QMessageBox.warning(
+                    self,
+                    "缺少 PnP 位姿文件",
+                    f"三维定位比赛需要当前己方（{side_name}）的位姿文件：\n{pose_path}\n\n"
+                    "请先选择“三维 PnP”并点击“标定”生成位姿；双层掩码方案不需要该文件。",
+                )
                 return
         if not self._save_configuration(show_message=False):
             return
@@ -1700,8 +1738,7 @@ class MatchLauncher(QMainWindow):
         if is_pnp_solver:
             pairs_path = self._absolute_repo_path(self.pnp_pairs_path.text())
             intrinsics_session = self._absolute_repo_path(self.pnp_intrinsics_session.text())
-            output_template = self.pnp_pose_path.text().strip() or "tool/data/map2027/pnp-pose-{side}.json"
-            output_path = str(self._absolute_repo_path(output_template)).format(side=side)
+            output_path = str(pose_path)
             if not pairs_path.is_file():
                 QMessageBox.warning(self, "无法求解 PnP", f"地标配对文件不存在：\n{pairs_path}")
                 return
@@ -1771,6 +1808,7 @@ class MatchLauncher(QMainWindow):
         self.process_kind = None
         self._set_action_state(False)
         self._refresh_calibration_presets()
+        self._update_calibration_strategy_fields()
         self._poll_status()
 
     def _process_error(self, error):

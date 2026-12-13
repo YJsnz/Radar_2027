@@ -2188,7 +2188,8 @@ if initial_camera_frame is None:
     )
     sys.exit(0)
 
-if camera_mode == 'mindvision' or active_map_binding:
+if (calibration_strategy == 'two_layer_mask'
+        and (camera_mode == 'mindvision' or active_map_binding)):
     calibration_path = config['paths']['calibration']['red' if state == 'R' else 'blue']
     try:
         validate_camera_calibration(
@@ -2277,7 +2278,13 @@ if record_video:
             selected_root=recording_selected_root,
             session_name=f"{match_run_id}_vision",
         )
-        recording_map_assets = snapshot_map_assets(config, state, recording_directory)
+        recording_map_assets = snapshot_map_assets(
+            config,
+            state,
+            recording_directory,
+            calibration_strategy=calibration_strategy,
+            pnp_pose_path=_pnp_pose_path,
+        )
         video_recorder = AsyncMatchVideoRecorder(
             recording_directory,
             fps=recording_fps,
@@ -2310,13 +2317,28 @@ if record_video:
             f"比赛录像目录: {recording_directory}，目标={recording_fps:g} FPS，"
             f"编码器={recording_codec}，后台队列={recording_queue_size}"
         )
+        calibration_sha256 = None
+        pnp_pose_sha256 = None
+        if calibration_strategy == 'two_layer_mask':
+            calibration_sha256 = (
+                recording_map_assets['calibration_sha256']
+                if recording_map_assets
+                else file_sha256(config['paths']['calibration']['red' if state == 'R' else 'blue'])
+            )
+        elif calibration_strategy == 'pnp_3d':
+            pnp_pose_sha256 = (
+                recording_map_assets['pnp_pose_sha256']
+                if recording_map_assets
+                else file_sha256(_pnp_pose_path)
+            )
         recording_manifest = {
             "schema": "shark.radar.vision_recording.v1",
             "match_run_id": match_run_id,
+            "calibration_strategy": calibration_strategy,
             "camera_intrinsics_id": active_camera_intrinsics_id or None,
             "map_binding": active_map_binding,
-            "calibration_sha256": (recording_map_assets['calibration_sha256'] if recording_map_assets else
-                                   file_sha256(config['paths']['calibration']['red' if state == 'R' else 'blue'])),
+            "calibration_sha256": calibration_sha256,
+            "pnp_pose_sha256": pnp_pose_sha256,
             "map_asset_snapshot": recording_map_assets,
             "component_session_id": recording_directory.name,
             "started_at": time.time(),
