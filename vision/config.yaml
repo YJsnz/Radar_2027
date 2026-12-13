@@ -42,6 +42,14 @@ calibration:
   strategy: 'two_layer_mask'  # 双层掩码或三维 PnP；三维链路接入前不可用于标定/比赛启动
   points_per_layer: 6  # 每个高度层的标定点数量，至少4；大于4时使用多点拟合
   run_after_save: true  # 手动标定保存后自动启动 main.py；直接运行 main.py 可跳过重新标定
+  pnp:
+    pairs_path: 'tool/data/map2027/step-landmarks-v1.json'
+    intrinsics_session: 'tool/data/intrinsics/20261119T092303Z-c2e877ea'
+    pose_path: 'tool/data/map2027/pnp-pose-{side}.json'
+    allow_intrinsics_resize: true
+    allow_test_fallback: true
+    undistorted_pixels: false
+    raycast: true
 
 recording:
   fps: 20.0  # 录像时间轴与目标帧率

@@ -707,19 +707,25 @@ class MatchLauncher(QMainWindow):
         self.calibration_strategy_status.setWordWrap(True)
         calibration_form.addRow(self.calibration_strategy_status)
 
+        self.pnp_form_rows = []
+
+        def add_pnp_row(label, field):
+            calibration_form.addRow(label, field)
+            self.pnp_form_rows.append((calibration_form.labelForField(field), field))
+
         pnp_config = self.config.get("calibration", {}).get("pnp", {})
         self.pnp_pairs_path = QLineEdit(str(pnp_config.get(
             "pairs_path", "tool/data/map2027/step-landmarks-v1.json")))
         self.pnp_pairs_browse = QPushButton("选择…")
         self.pnp_pairs_browse.clicked.connect(self._browse_pnp_pairs)
-        calibration_form.addRow("PnP 地标配对 JSON", self._make_path_row(
+        add_pnp_row("PnP 地标配对 JSON", self._make_path_row(
             self.pnp_pairs_path, self.pnp_pairs_browse))
 
         self.pnp_intrinsics_session = QLineEdit(str(pnp_config.get(
             "intrinsics_session", "tool/data/intrinsics/20261119T092303Z-c2e877ea")))
         self.pnp_intrinsics_browse = QPushButton("选择…")
         self.pnp_intrinsics_browse.clicked.connect(self._browse_pnp_intrinsics)
-        calibration_form.addRow("候选内参采集目录", self._make_path_row(
+        add_pnp_row("候选内参采集目录", self._make_path_row(
             self.pnp_intrinsics_session, self.pnp_intrinsics_browse))
 
         self.pnp_pose_path = QLineEdit(str(pnp_config.get(
@@ -727,27 +733,27 @@ class MatchLauncher(QMainWindow):
         self.pnp_pose_path.textChanged.connect(self._update_calibration_strategy_fields)
         self.pnp_pose_browse = QPushButton("保存到…")
         self.pnp_pose_browse.clicked.connect(self._browse_pnp_pose)
-        calibration_form.addRow("PnP 位姿输出", self._make_path_row(
+        add_pnp_row("PnP 位姿输出", self._make_path_row(
             self.pnp_pose_path, self.pnp_pose_browse))
 
         self.pnp_allow_intrinsics_resize = QCheckBox(
             "允许按图片尺寸缩放 K（仅测试，不能用于现场验收）")
         self.pnp_allow_intrinsics_resize.setChecked(bool(
             pnp_config.get("allow_intrinsics_resize", True)))
-        calibration_form.addRow("内参尺寸", self.pnp_allow_intrinsics_resize)
+        add_pnp_row("内参尺寸", self.pnp_allow_intrinsics_resize)
         self.pnp_allow_test_fallback = QCheckBox(
             "RANSAC 失败时允许全拟合点回退（仅测试）")
         self.pnp_allow_test_fallback.setChecked(bool(
             pnp_config.get("allow_test_fallback", True)))
-        calibration_form.addRow("测试回退", self.pnp_allow_test_fallback)
+        add_pnp_row("测试回退", self.pnp_allow_test_fallback)
         self.pnp_undistorted_pixels = QCheckBox(
             "配对像素来自同一 K 的 remap 输出（使用零 D）")
         self.pnp_undistorted_pixels.setChecked(bool(
             pnp_config.get("undistorted_pixels", False)))
-        calibration_form.addRow("像素图像域", self.pnp_undistorted_pixels)
+        add_pnp_row("像素图像域", self.pnp_undistorted_pixels)
         self.pnp_raycast = QCheckBox("求解后加载完整场地网格，验证像素到地形首交（内存占用较大）")
         self.pnp_raycast.setChecked(bool(pnp_config.get("raycast", True)))
-        calibration_form.addRow("求交验证", self.pnp_raycast)
+        add_pnp_row("求交验证", self.pnp_raycast)
 
         self.map_profile_status = QLabel()
         self.map_profile_status.setWordWrap(True)
@@ -1446,6 +1452,10 @@ class MatchLauncher(QMainWindow):
             self.pnp_undistorted_pixels, self.pnp_raycast,
         ):
             control.setEnabled(pnp_enabled)
+        for label, field in self.pnp_form_rows:
+            if label is not None:
+                label.setVisible(pnp_enabled)
+            field.setVisible(pnp_enabled)
         if two_layer_enabled:
             self.calibration_strategy_status.setText(
                 "双层掩码不读取 PnP 位姿文件；使用己方地图档案的两层矩阵进行投影。"
@@ -1659,19 +1669,22 @@ class MatchLauncher(QMainWindow):
             "calibration.strategy": str(self.calibration_strategy.currentData()),
             "calibration.points_per_layer": self.points_per_layer.value(),
             "calibration.run_after_save": self.run_after_save.isChecked(),
-            "calibration.pnp.pairs_path": self.pnp_pairs_path.text().strip(),
-            "calibration.pnp.intrinsics_session": self.pnp_intrinsics_session.text().strip(),
-            "calibration.pnp.pose_path": self.pnp_pose_path.text().strip(),
-            "calibration.pnp.allow_intrinsics_resize": self.pnp_allow_intrinsics_resize.isChecked(),
-            "calibration.pnp.allow_test_fallback": self.pnp_allow_test_fallback.isChecked(),
-            "calibration.pnp.undistorted_pixels": self.pnp_undistorted_pixels.isChecked(),
-            "calibration.pnp.raycast": self.pnp_raycast.isChecked(),
             "serial.port": port or "/dev/ttyUSB0",
             "filter.type": str(self.filter_type.currentData()),
             "camera_params.exposure_time": float(self.exposure.value()),
             "camera_params.gain": float(self.gain.value()),
             "camera_params.device_serial": self.camera_serial.text().strip(),
         }
+        if updates["calibration.strategy"] == "pnp_3d":
+            updates.update({
+                "calibration.pnp.pairs_path": self.pnp_pairs_path.text().strip(),
+                "calibration.pnp.intrinsics_session": self.pnp_intrinsics_session.text().strip(),
+                "calibration.pnp.pose_path": self.pnp_pose_path.text().strip(),
+                "calibration.pnp.allow_intrinsics_resize": self.pnp_allow_intrinsics_resize.isChecked(),
+                "calibration.pnp.allow_test_fallback": self.pnp_allow_test_fallback.isChecked(),
+                "calibration.pnp.undistorted_pixels": self.pnp_undistorted_pixels.isChecked(),
+                "calibration.pnp.raycast": self.pnp_raycast.isChecked(),
+            })
         try:
             if self.config.get('_map_profile'):
                 updates.pop('blind_zone.enabled', None)
