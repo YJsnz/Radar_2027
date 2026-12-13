@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>SharkRadio 比赛接收台</title>
-    <link rel="stylesheet" href="/styles.css?v=rx-20261206-armor-number-v28" />
+    <link rel="stylesheet" href="/styles.css?v=rx-20261213-rx3-v29" />
   </head>
   <body>
     <header class="app-header">
@@ -71,6 +71,7 @@
           <div class="legend">
             <span><i class="line rx1"></i>RX1 信息波</span>
             <span><i class="line rx2"></i>RX2 干扰波</span>
+            <span class="legend-rx3"><i class="line rx3"></i>RX3 对方信息波</span>
           </div>
         </section>
 
@@ -87,6 +88,10 @@
             <article class="waterfall-card rx2">
               <div class="waterfall-title"><span>RX2 干扰波</span><span id="rx2WaterfallRange">—</span></div>
               <canvas id="rx2Waterfall"></canvas>
+            </article>
+            <article class="waterfall-card rx3" hidden>
+              <div class="waterfall-title"><span>RX3 对方信息波</span><span id="rx3WaterfallRange">—</span></div>
+              <canvas id="rx3Waterfall"></canvas>
             </article>
           </div>
         </section>
@@ -110,11 +115,18 @@
         <section class="panel reception-panel arrival-panel rx1">
           <div class="reception-head">
             <div>
-              <h2>信息波 · 各帧最近到达</h2>
+              <h2 id="broadcastTitle">信息波 · 各帧最近到达</h2>
               <span id="rx1Cmd" class="muted">等待帧…</span>
             </div>
               <span id="rx1Status" class="recv-badge unknown">待检测</span>
           </div>
+          <label class="broadcast-source">显示来源
+            <select id="broadcastReceiver">
+              <option value="rx1">RX1 · 己方信息波</option>
+              <option value="rx3" disabled>RX3 · 对方信息波</option>
+            </select>
+          </label>
+          <p id="broadcastSemantics" class="broadcast-semantics">字段按信息波解码器原样展示，不在此处换算红蓝语义。</p>
           <div id="rx1Arrivals" class="arrival-grid">
             <p class="empty">等待 0x0A01～0x0A05 信息波帧。</p>
           </div>
@@ -439,12 +451,14 @@
               <label>裁判串口<input id="refereePort" spellcheck="false" /></label>
               <label>RX1 信息波 URI<input id="rx1Uri" spellcheck="false" /></label>
               <label>RX2 干扰波 URI<input id="rx2Uri" spellcheck="false" /></label>
+              <label>RX3 对方信息波 URI<input id="rx3Uri" spellcheck="false" readonly /></label>
               <label>波特率<input id="refereeBaudrate" type="number" min="9600" max="3000000" /></label>
             </div>
             <div class="drawer-actions">
               <button id="saveConfigBtn" type="button" class="primary">保存到 config.yaml</button>
               <button id="clearBtn" type="button" class="danger">清空状态</button>
             </div>
+            <p class="muted">RX3 的启用开关与设备由启动台“设备与通信”页管理；应用设备后会重启接收链路。</p>
             <div class="kv" id="frequencyPlan"></div>
           </div>
           <div class="dtab-page" id="dtab-modules">
@@ -460,6 +474,6 @@
       </div>
     </div>
 
-    <script src="/app.js?v=rx-20261206-armor-number-v28"></script>
+    <script src="/app.js?v=rx-20261213-rx3-v30"></script>
   </body>
 </html>

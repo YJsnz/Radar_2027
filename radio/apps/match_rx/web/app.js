@@ -35,16 +35,16 @@ function isRadarDataPage(page = activePage) {
 
 // 每路保留"每个命令号最近一帧"，让信息波(0x0A01~05轮播)能同时稳定显示全部字段，
 // 而不是只显示碰巧最后到达的那一个命令。key: role -> { cmd_hex -> {frame,timestamp} }
-const latestByCmd = { rx1: {}, rx2: {} };
-const frameArrivalHistory = { rx1: {}, rx2: {} };
+const latestByCmd = { rx1: {}, rx2: {}, rx3: {} };
+const frameArrivalHistory = { rx1: {}, rx2: {}, rx3: {} };
 const FRAME_RATE_WINDOW_SEC = 1;
-let lastFrameSeen = { rx1: 0, rx2: 0 };
+let lastFrameSeen = { rx1: 0, rx2: 0, rx3: 0 };
 
 // 频谱通过 SSE latest-only 推送，rAF 做 60fps 插值；瀑布图逐 FFT 行滚动。
 // target[role] = { freqs, power(目标), meta }; smooth[role].power = 当前显示值。
-const spectrumTarget = { rx1: null, rx2: null };
-const spectrumSmooth = { rx1: null, rx2: null };
-const waterfallQueues = { rx1: [], rx2: [] };
+const spectrumTarget = { rx1: null, rx2: null, rx3: null };
+const spectrumSmooth = { rx1: null, rx2: null, rx3: null };
+const waterfallQueues = { rx1: [], rx2: [], rx3: [] };
 let spectrumDirty = true;        // 首帧先画“等待数据”，之后仅在目标变化时重绘
 let framesDirty = false;         // 帧文本需要重渲染
 let streamRequestBusy = false;   // SSE 断线时的 HTTP fallback 不允许重叠
@@ -58,35 +58,43 @@ let lastFrameRenderMs = 0;
 const displayPerf = {
   intervalStartMs: performance.now(),
   renderFrames: 0,
-  updates: { rx1: 0, rx2: 0 },
+  updates: { rx1: 0, rx2: 0, rx3: 0 },
   latencySamples: [],
   transportSamples: [],
   droppedWaterfallRows: 0,
-  latest: { render_fps: 0, rx1_hz: 0, rx2_hz: 0, latency_ms: 0, transport_ms: 0 },
+  latest: { render_fps: 0, rx1_hz: 0, rx2_hz: 0, rx3_hz: 0, latency_ms: 0, transport_ms: 0 },
 };
 
 
 const roles = {
   rx1: "RX1 信息波",
   rx2: "RX2 干扰波",
+  rx3: "RX3 对方信息波",
   referee: "裁判串口",
   recorder: "比赛内录",
   radar_integration: "雷达融合",
   vision_radar: "视觉雷达",
   rx1_sdr: "RX1 ANTSDR",
   rx2_sdr: "RX2 ANTSDR",
+  rx3_sdr: "RX3 ANTSDR",
   rx1_frame_rate: "RX1 信息波帧率",
   rx2_frame_rate: "RX2 干扰波帧率",
+  rx3_frame_rate: "RX3 对方信息波帧率",
   rx1_business_frames: "RX1 业务帧完整性",
   rx2_business_frames: "RX2 密钥帧完整性",
+  rx3_business_frames: "RX3 对方信息波帧完整性",
   rx1_tuning: "RX1 频点 / 增益一致性",
   rx2_tuning: "RX2 频点 / 等级一致性",
+  rx3_tuning: "RX3 对方信息波频点 / 增益一致性",
   rx1_signal: "RX1 ADC 信号质量",
   rx2_signal: "RX2 ADC 信号质量",
+  rx3_signal: "RX3 ADC 信号质量",
   rx1_decode_quality: "RX1 CRC / 丢包 / 时序",
   rx2_decode_quality: "RX2 CRC / 丢包 / 时序",
+  rx3_decode_quality: "RX3 CRC / 丢包 / 时序",
   rx1_spectrum: "RX1 频谱数据流",
   rx2_spectrum: "RX2 频谱数据流",
+  rx3_spectrum: "RX3 对方信息波频谱数据流",
   referee_stability: "裁判串口稳定性",
   radar_output: "0x0305 坐标发送",
   coordinate_coverage: "融合坐标覆盖率",
@@ -213,12 +221,13 @@ function drawSpectrum() {
   const plotW = Math.max(10, cssW - padL - padR);
   const plotH = Math.max(10, cssH - padT - padB);
 
-  const datasets = [["rx1", "#3a8fd8", "信息波"], ["rx2", "#2fbf8f", "干扰波"]];
+  const datasets = [["rx1", "#3a8fd8", "己方信息波"], ["rx2", "#2fbf8f", "干扰波"], ["rx3", "#b58ad8", "对方信息波"]];
 
-  // 汇总频率范围与 dB 范围（两路合并，用真实 Hz 频率轴）；读取平滑后的显示缓冲。
+  // 汇总当前启用接收机的频率范围与 dB 范围；读取平滑后的显示缓冲。
   let fMin = Infinity, fMax = -Infinity, dbMin = Infinity, dbMax = -Infinity, latest = 0;
   const traces = [];
   for (const [role, color, label] of datasets) {
+    if (role === "rx3" && state.latest?.rx3_enabled !== true) continue;
     const sm = spectrumSmooth[role];
     if (!sm || !sm.freqs || sm.freqs.length < 2) continue;
     latest = Math.max(latest, Number(sm.timestamp || 0));
@@ -306,7 +315,8 @@ function drawSpectrum() {
       ctx.fillStyle = t.color;
       ctx.font = "11px Segoe UI, sans-serif";
       const txt = `${t.label} ${(peakF / 1e6).toFixed(3)}MHz ${Number.isFinite(peakDb) ? peakDb.toFixed(0) : "?"}dB`;
-      ctx.fillText(txt, Math.min(px + 4, padL + plotW - 130), padT + 12 + (t.role === "rx2" ? 14 : 0));
+      const labelOffset = t.role === "rx2" ? 14 : t.role === "rx3" ? 28 : 0;
+      ctx.fillText(txt, Math.min(px + 4, padL + plotW - 130), padT + 12 + labelOffset);
     }
   }
 
@@ -336,7 +346,7 @@ const waterfallLut = (() => {
   return lut;
 })();
 
-// 绝对 dBFS 色标：两路接收机及 raw/filtered 观察点严格共用，颜色可直接横向比较。
+// 绝对 dBFS 色标：各接收机及 raw/filtered 观察点严格共用，颜色可直接横向比较。
 const WATERFALL_DBFS_MIN = -120;
 const WATERFALL_DBFS_MAX = 0;
 
@@ -388,7 +398,7 @@ function drawWaterfallRow(role, row) {
 }
 
 function flushWaterfalls() {
-  for (const role of ["rx1", "rx2"]) {
+  for (const role of ["rx1", "rx2", "rx3"]) {
     const queue = waterfallQueues[role];
     while (queue.length) drawWaterfallRow(role, queue.shift());
   }
@@ -402,7 +412,7 @@ function qualityCard(role, data) {
   const filteredIq = get(payload, ["decoder", "filtered_iq_diagnostics"], {});
   const stats = get(payload, ["decoder", "stats"], {});
   const spec = spectrumTarget[role]?.meta || get(data, ["spectra", role, "data"], {});
-  const label = role === "rx1" ? "信息波" : "干扰波";
+  const label = role === "rx1" ? "己方信息波" : role === "rx3" ? "对方信息波" : "干扰波";
   const rms = Number.isFinite(iq.rms_dbfs) ? `${iq.rms_dbfs.toFixed(1)} dBFS` : "—";
   const filteredRms = Number.isFinite(filteredIq.rms_dbfs) ? `${filteredIq.rms_dbfs.toFixed(1)} dBFS` : "—";
   const headroom = Number.isFinite(iq.headroom_db) ? `${iq.headroom_db.toFixed(1)} dB` : "—";
@@ -430,12 +440,14 @@ function qualityCard(role, data) {
       <div class="q-sub">余量 ${headroom} · clipping ${clip}</div>
       <div class="q-sub">当前观察点峰值 ${peak} @ ${peakOff}</div>
       ${gainText ? `<div class="q-sub">${gainText}</div>` : ""}
-      <div class="q-sub">累计裁判帧 ${frames}</div>
+      <div class="q-sub">累计解码帧 ${frames}</div>
     </article>`;
 }
 
 function renderQuality(data) {
-  $("qualityGrid").innerHTML = qualityCard("rx1", data) + qualityCard("rx2", data);
+  const cards = [qualityCard("rx1", data), qualityCard("rx2", data)];
+  if (data.rx3_enabled === true) cards.push(qualityCard("rx3", data));
+  $("qualityGrid").innerHTML = cards.join("");
 }
 
 /* ---------- Decoded business-field rendering per cmd ---------- */
@@ -517,13 +529,13 @@ function renderDecodedRole(container, byCmd, emptyText) {
 }
 
 // 默认只保留五类轮播帧的最近到达时刻；完整业务字段放在折叠区内按需查看。
-function renderBroadcastArrivals(container, byCmd) {
+function renderBroadcastArrivals(container, role, byCmd) {
   const now = Date.now() / 1000;
   container.innerHTML = broadcastFrames.map(([cmd, label]) => {
     const timestamp = Number(byCmd[cmd]?.timestamp || 0);
     const age = timestamp ? Math.max(0, now - timestamp) : Infinity;
     const freshness = !timestamp ? "missing" : age < 3 ? "fresh" : "stale";
-    const history = frameArrivalHistory.rx1[cmd] || [];
+    const history = frameArrivalHistory[role][cmd] || [];
     while (history.length && history[0] < now - FRAME_RATE_WINDOW_SEC) history.shift();
     const frameRate = history.length / FRAME_RATE_WINDOW_SEC;
     return `<div class="arrival-cell ${freshness}">
@@ -557,12 +569,12 @@ function frameRateForRole(role, now = Date.now() / 1000) {
 
 // 把一批帧并入"每命令最近一帧"累加器；返回各路是否有新帧。
 function ingestFrames(frames) {
-  const touched = { rx1: false, rx2: false };
+  const touched = { rx1: false, rx2: false, rx3: false };
   // 服务端返回 newest-first；按时间正序记录，保证 1 秒滑动窗口不漏掉同类帧。
   const orderedFrames = [...frames].sort((a, b) => Number(a.timestamp) - Number(b.timestamp));
   for (const item of orderedFrames) {
     const role = item.role;
-    if (role !== "rx1" && role !== "rx2") continue;
+    if (role !== "rx1" && role !== "rx2" && role !== "rx3") continue;
     const frame = item.frame || {};
     const cmd = frame.cmd_hex || (frame.cmd_id != null ? `0x${Number(frame.cmd_id).toString(16).padStart(4, "0").toUpperCase()}` : "?");
     const timestamp = Number(item.timestamp);
@@ -579,11 +591,9 @@ function ingestFrames(frames) {
 
 function renderReception(healthModules, updateDecoded = false) {
   const health = healthModules || {};
-  for (const role of ["rx1", "rx2"]) {
+  for (const role of ["rx2"]) {
     const byCmd = latestByCmd[role];
-    const cmds = role === "rx1"
-      ? broadcastFrames.map(([cmd]) => cmd).filter((cmd) => byCmd[cmd])
-      : Object.keys(byCmd);
+    const cmds = Object.keys(byCmd);
     const newest = cmds.length ? Math.max(...cmds.map((c) => Number(byCmd[c].timestamp))) : 0;
     const modHealth = stateClass(get(health, [role, "state"], "unknown"));
     const businessHealth = stateClass(get(health, [`${role}_business_frames`, "state"], "unknown"));
@@ -594,17 +604,11 @@ function renderReception(healthModules, updateDecoded = false) {
         : modHealth === "unknown" || businessHealth === "unknown" ? "unknown" : "ok";
     const receptionMessage = get(health, [`${role}_business_frames`, "message"], get(health, [role, "message"], "等待检测"));
 
-    if (role === "rx1") {
-      $(`${role}Cmd`).textContent = cmds.length ? `已到达 ${cmds.length} / ${broadcastFrames.length} 类帧` : "等待帧…";
-      renderBroadcastArrivals($("rx1Arrivals"), byCmd);
-      if (updateDecoded) renderDecodedRole($("rx1Decoded"), byCmd, "尚未解析到信息波裁判帧。");
-    } else {
-      const now = Date.now() / 1000;
-      $(`${role}Age`).textContent = newest ? fmtRecentArrival(newest, now) : "—";
-      $("rx2FrameRate").textContent = `${frameRateForRole("rx2", now).toFixed(1)} 帧/s`;
-      // 干扰波仍显示当前活跃命令号与完整密钥内容。
-      $(`${role}Cmd`).textContent = cmds.length ? cmds.sort().join(" · ") : "等待帧…";
-    }
+    const now = Date.now() / 1000;
+    $(`${role}Age`).textContent = newest ? fmtRecentArrival(newest, now) : "—";
+    $("rx2FrameRate").textContent = `${frameRateForRole("rx2", now).toFixed(1)} 帧/s`;
+    // 干扰波仍显示当前活跃命令号与完整密钥内容。
+    $(`${role}Cmd`).textContent = cmds.length ? cmds.sort().join(" · ") : "等待帧…";
 
     const badge = $(`${role}Status`);
     const fresh = newest && (Date.now() / 1000 - newest) < 3;
@@ -623,6 +627,48 @@ function renderReception(healthModules, updateDecoded = false) {
     if (role === "rx2" && updateDecoded) {
       renderDecodedRole($("rx2Decoded"), byCmd, "尚未解析到干扰波密钥帧。");
     }
+  }
+
+  const selectedRole = $("broadcastReceiver").value === "rx3" ? "rx3" : "rx1";
+  const rx3Enabled = state.latest?.rx3_enabled === true;
+  const rx3Option = $("broadcastReceiver").querySelector('option[value="rx3"]');
+  if (rx3Option) rx3Option.disabled = !rx3Enabled;
+  if (selectedRole === "rx3" && !rx3Enabled) $("broadcastReceiver").value = "rx1";
+  const role = $("broadcastReceiver").value === "rx3" ? "rx3" : "rx1";
+  const broadcastPanel = document.querySelector(".arrival-panel");
+  broadcastPanel.classList.toggle("rx1", role === "rx1");
+  broadcastPanel.classList.toggle("rx3", role === "rx3");
+  const byCmd = latestByCmd[role];
+  const cmds = broadcastFrames.map(([cmd]) => cmd).filter((cmd) => byCmd[cmd]);
+  const newest = cmds.length ? Math.max(...cmds.map((cmd) => Number(byCmd[cmd].timestamp))) : 0;
+  const moduleHealth = stateClass(get(health, [role, "state"], "unknown"));
+  const businessHealth = stateClass(get(health, [`${role}_business_frames`, "state"], "unknown"));
+  const receptionState = moduleHealth === "bad" || businessHealth === "bad"
+    ? "bad"
+    : moduleHealth === "warn" || businessHealth === "warn"
+      ? "warn"
+      : moduleHealth === "unknown" || businessHealth === "unknown" ? "unknown" : "ok";
+  const message = get(health, [`${role}_business_frames`, "message"], get(health, [role, "message"], "等待检测"));
+  const title = role === "rx3" ? "对方信息波 · 各帧最近到达" : "己方信息波 · 各帧最近到达";
+  $("broadcastTitle").textContent = title;
+  $("rx1Cmd").textContent = cmds.length ? `已到达 ${cmds.length} / ${broadcastFrames.length} 类帧` : "等待帧…";
+  $("broadcastSemantics").textContent = role === "rx3"
+    ? "RX3 接收对方发出的信息波；业务字段按解码器原样展示，不在此处换算红蓝语义。"
+    : "RX1 接收己方信息波；业务字段按解码器原样展示。";
+  renderBroadcastArrivals($("rx1Arrivals"), role, byCmd);
+  if (updateDecoded) renderDecodedRole($("rx1Decoded"), byCmd, role === "rx3" ? "尚未解析到对方信息波裁判帧。" : "尚未解析到己方信息波裁判帧。");
+  const badge = $("rx1Status");
+  const fresh = newest && (Date.now() / 1000 - newest) < 3;
+  badge.title = message;
+  if (!cmds.length) {
+    badge.className = `recv-badge ${receptionState}`;
+    badge.textContent = role === "rx3" && !rx3Enabled ? "RX3 未启用" : receptionState === "bad" ? "关键帧缺失" : receptionState === "warn" ? "等待业务帧" : "待检测";
+  } else if (!fresh) {
+    badge.className = `recv-badge ${receptionState === "bad" ? "bad" : "warn"}`;
+    badge.textContent = receptionState === "bad" ? "业务帧中断" : "接收已停止";
+  } else {
+    badge.className = `recv-badge ${receptionState}`;
+    badge.textContent = receptionState === "bad" ? "接收有错误" : receptionState === "warn" ? "接收有告警" : receptionState === "unknown" ? "待检测" : "接收中";
   }
 }
 
@@ -717,6 +763,23 @@ function fillConfig(data) {
   }
   $("rx1Uri").value = get(data, ["sdr_uris", "rx1"], "");
   $("rx2Uri").value = get(data, ["sdr_uris", "rx2"], "");
+  $("rx3Uri").value = get(data, ["sdr_uris", "rx3"], "");
+  const rx3Enabled = data.rx3_enabled === true;
+  const rx3Option = $("broadcastReceiver").querySelector('option[value="rx3"]');
+  if (rx3Option) rx3Option.disabled = !rx3Enabled;
+  if (!rx3Enabled && $("broadcastReceiver").value === "rx3") $("broadcastReceiver").value = "rx1";
+  $("rx3Waterfall").closest(".waterfall-card").hidden = !rx3Enabled;
+  document.querySelector(".waterfall-grid").classList.toggle("rx3-disabled", !rx3Enabled);
+  document.querySelector(".legend-rx3").hidden = !rx3Enabled;
+  if (!rx3Enabled && (spectrumTarget.rx3 || spectrumSmooth.rx3 || waterfallQueues.rx3.length)) {
+    spectrumTarget.rx3 = null;
+    spectrumSmooth.rx3 = null;
+    waterfallQueues.rx3.length = 0;
+    const rx3Waterfall = $("rx3Waterfall");
+    rx3Waterfall.width = 0;
+    rx3Waterfall.height = 0;
+    spectrumDirty = true;
+  }
   $("refereePort").value = get(data, ["referee", "port"], "");
   $("refereeBaudrate").value = get(data, ["referee", "baudrate"], 115200);
   const gain = data.rx1_gain || {};
@@ -739,6 +802,7 @@ function fillConfig(data) {
   }[recorder.state] || "等待状态";
   $("frequencyPlan").innerHTML = `
     <span>信息波频点</span><strong>${fmtHz(plan.broadcast_hz)}</strong>
+    ${data.rx3_enabled === true ? `<span>对方信息波</span><strong>${fmtHz(plan.opponent_broadcast_hz)}</strong>` : ""}
     <span>干扰波频点</span><strong>${fmtHz(interference.center_f)}</strong>
     <span>干扰带宽</span><strong>${fmtHz(interference.BW_ganrao)}</strong>
     <span>比赛内录</span><strong>${escapeHtml(recorderState)}</strong>
@@ -781,7 +845,8 @@ function nodeCard(role, data) {
 }
 
 function renderNodes(data) {
-  $("nodeGrid").innerHTML = ["rx1", "rx2", "vision_radar", "radar_integration"]
+  const nodeRoles = ["rx1", "rx2", ...(data.rx3_enabled === true ? ["rx3"] : []), "vision_radar", "radar_integration"];
+  $("nodeGrid").innerHTML = nodeRoles
     .map((role) => nodeCard(role, data)).join("");
 }
 
@@ -795,7 +860,7 @@ function renderProcesses(data) {
     return `
       <article class="mini-card">
         <div class="card-head">
-          <strong>${name === "rx" ? "双 RX" : "裁判串口"}</strong>
+          <strong>${name === "rx" ? "RX 接收链路" : "裁判串口"}</strong>
           <span class="pill ${running ? "ok" : proc.returncode ? "bad" : "unknown"}">${running ? "running" : "stopped"}</span>
         </div>
         <div class="kv">
@@ -839,7 +904,7 @@ function render(data) {
     interference_level: data.interference_level,
   };
   $("sideBadge").textContent = `${effective.radio_side || "-"} · L${effective.interference_level || "-"}`;
-  $("summary").textContent = `${roles.rx1} / ${roles.rx2} / 裁判 · 模式 ${data.mode || "match_rx"}`;
+  $("summary").textContent = `${roles.rx1} / ${roles.rx2}${data.rx3_enabled === true ? ` / ${roles.rx3}` : ""} / 裁判 · 模式 ${data.mode || "match_rx"}`;
   renderQuality(data);
   renderLossDiagnostics(data);
   renderReception(get(data, ["health", "modules"], {}));
@@ -861,7 +926,8 @@ function render(data) {
 function updateSpectrumTargets(payload) {
   const spectra = (payload && payload.spectra) || {};
   let changed = false;
-  for (const role of ["rx1", "rx2"]) {
+  for (const role of ["rx1", "rx2", "rx3"]) {
+    if (role === "rx3" && state.latest?.rx3_enabled !== true) continue;
     const entry = spectra[role] || {};
     const spec = entry.data || {};
     const powers = Array.isArray(spec.power_dbfs) ? spec.power_dbfs : null;
@@ -912,6 +978,7 @@ function ingestStreamPayload(payload) {
     lastFrameSequence = 0;
     frameArrivalHistory.rx1 = {};
     frameArrivalHistory.rx2 = {};
+    frameArrivalHistory.rx3 = {};
   }
   updateSpectrumTargets(payload);
   if (ingestFrames(payload.frames || [])) framesDirty = true;
@@ -926,6 +993,7 @@ async function dataTick() {
       after_seq: String(lastFrameSequence),
       rx1_after: String(Number(spectrumTarget.rx1?.timestamp || 0)),
       rx2_after: String(Number(spectrumTarget.rx2?.timestamp || 0)),
+      rx3_after: String(Number(spectrumTarget.rx3?.timestamp || 0)),
       tap: $("spectrumTap").value,
     });
     const payload = await apiGet(`/api/spectrum?${query.toString()}`);
@@ -956,6 +1024,7 @@ function startSpectrumStream() {
     after_seq: String(lastFrameSequence),
     rx1_after: String(Number(spectrumTarget.rx1?.timestamp || 0)),
     rx2_after: String(Number(spectrumTarget.rx2?.timestamp || 0)),
+    rx3_after: String(Number(spectrumTarget.rx3?.timestamp || 0)),
     tap: $("spectrumTap").value,
   });
   spectrumStreamState = "connecting";
@@ -994,6 +1063,7 @@ async function updateDisplayPerformance() {
     render_fps: displayPerf.renderFrames / elapsed,
     rx1_hz: displayPerf.updates.rx1 / elapsed,
     rx2_hz: displayPerf.updates.rx2 / elapsed,
+    rx3_hz: displayPerf.updates.rx3 / elapsed,
     latency_ms: mean(displayPerf.latencySamples),
     transport_ms: mean(displayPerf.transportSamples),
     dropped_waterfall_rows: displayPerf.droppedWaterfallRows,
@@ -1005,13 +1075,15 @@ async function updateDisplayPerformance() {
   displayPerf.renderFrames = 0;
   displayPerf.updates.rx1 = 0;
   displayPerf.updates.rx2 = 0;
+  displayPerf.updates.rx3 = 0;
   displayPerf.latencySamples = [];
   displayPerf.transportSamples = [];
 
   if (activePage === "radio") {
     const badge = $("spectrumPerf");
-    badge.textContent = `RX1 ${metrics.rx1_hz.toFixed(1)}Hz · RX2 ${metrics.rx2_hz.toFixed(1)}Hz · ${metrics.render_fps.toFixed(0)}FPS · ${metrics.latency_ms.toFixed(0)}ms`;
-    const activeRates = [metrics.rx1_hz, metrics.rx2_hz].filter((value) => value > 0.1);
+    const rx3Enabled = state.latest?.rx3_enabled === true;
+    badge.textContent = `RX1 ${metrics.rx1_hz.toFixed(1)}Hz · RX2 ${metrics.rx2_hz.toFixed(1)}Hz${rx3Enabled ? ` · RX3 ${metrics.rx3_hz.toFixed(1)}Hz` : ""} · ${metrics.render_fps.toFixed(0)}FPS · ${metrics.latency_ms.toFixed(0)}ms`;
+    const activeRates = [metrics.rx1_hz, metrics.rx2_hz, ...(rx3Enabled ? [metrics.rx3_hz] : [])].filter((value) => value > 0.1);
     const minRate = activeRates.length ? Math.min(...activeRates) : 0;
     badge.className = `perf-badge ${metrics.render_fps >= 45 && minRate >= 12 ? "ok" : minRate >= 4 ? "warn" : "bad"}`;
   }
@@ -1208,6 +1280,7 @@ function renderRadarHealth(payload, fusion, vision, radio) {
   $("radarPerformanceGrid").innerHTML = `
     <div class="radar-title-rate" title="RX1 信息波 1 秒平均帧率"><span>RX1</span><strong>${Number(rates.rx1_hz || 0).toFixed(1)} Hz</strong></div>
     <div class="radar-title-rate" title="RX2 干扰波 1 秒平均帧率"><span>RX2</span><strong>${Number(rates.rx2_hz || 0).toFixed(1)} Hz</strong></div>
+    ${state.latest?.rx3_enabled === true ? `<div class="radar-title-rate" title="RX3 对方信息波 1 秒平均帧率"><span>RX3</span><strong>${Number(rates.rx3_hz || 0).toFixed(1)} Hz</strong></div>` : ""}
     <div class="radar-title-rate" title="相机实际交付的新帧率"><span>相机采集</span><strong>${cameraFpsText} FPS</strong></div>
     <div class="radar-title-rate" title="视觉算法处理循环帧率"><span>视觉处理</span><strong>${processingFps.toFixed(1)} FPS</strong></div>`;
 
@@ -1933,7 +2006,7 @@ function selectRadarRobot(name, scrollTable = false) {
 function stepSmoothing() {
   const EASE = 0.55;
   let moving = false;
-  for (const role of ["rx1", "rx2"]) {
+  for (const role of ["rx1", "rx2", "rx3"]) {
     const tgt = spectrumTarget[role];
     if (!tgt) continue;
     let sm = spectrumSmooth[role];
@@ -1993,7 +2066,12 @@ function collectConfig() {
       ? Number(configured.interference_level || 1)
       : Number($("interferenceLevel").value || 1),
     broadcast_gain: Number($("rx1Gain").value || 20),
-    sdr_uris: { rx1: $("rx1Uri").value.trim(), rx2: $("rx2Uri").value.trim() },
+    sdr_uris: {
+      rx1: $("rx1Uri").value.trim(),
+      rx2: $("rx2Uri").value.trim(),
+      rx3: get(state.latest || {}, ["sdr_uris", "rx3"], ""),
+    },
+    rx3_enabled: state.latest?.rx3_enabled === true,
     referee: {
       port: $("refereePort").value.trim(),
       baudrate: Number($("refereeBaudrate").value || 115200),
@@ -2030,16 +2108,21 @@ async function clearState() {
   await apiPost("/api/clear", {});
   latestByCmd.rx1 = {};
   latestByCmd.rx2 = {};
+  latestByCmd.rx3 = {};
   frameArrivalHistory.rx1 = {};
   frameArrivalHistory.rx2 = {};
-  lastFrameSeen = { rx1: 0, rx2: 0 };
+  frameArrivalHistory.rx3 = {};
+  lastFrameSeen = { rx1: 0, rx2: 0, rx3: 0 };
   spectrumTarget.rx1 = null;
   spectrumTarget.rx2 = null;
+  spectrumTarget.rx3 = null;
   spectrumSmooth.rx1 = null;
   spectrumSmooth.rx2 = null;
+  spectrumSmooth.rx3 = null;
   waterfallQueues.rx1.length = 0;
   waterfallQueues.rx2.length = 0;
-  for (const id of ["rx1Waterfall", "rx2Waterfall"]) {
+  waterfallQueues.rx3.length = 0;
+  for (const id of ["rx1Waterfall", "rx2Waterfall", "rx3Waterfall"]) {
     const canvas = $(id);
     if (canvas) { canvas.width = 0; canvas.height = 0; }
   }
@@ -2090,7 +2173,7 @@ document.addEventListener("click", async (event) => {
 window.addEventListener("resize", () => {
   fitRadarMapStage();
   spectrumDirty = true;
-  for (const id of ["rx1Waterfall", "rx2Waterfall"]) {
+  for (const id of ["rx1Waterfall", "rx2Waterfall", "rx3Waterfall"]) {
     const canvas = $(id);
     if (canvas) { canvas.width = 0; canvas.height = 0; }
   }
@@ -2157,14 +2240,20 @@ $("rx1Gain").addEventListener("input", () => {
   $("rx1GainValue").textContent = `${Number($("rx1Gain").value).toFixed(0)} dB`;
 });
 $("rx1Gain").addEventListener("change", pushLiveControl);
+$("broadcastReceiver").addEventListener("change", () => {
+  renderReception(get(state.latest, ["health", "modules"], {}), true);
+});
 $("spectrumTap").addEventListener("change", () => {
   spectrumTarget.rx1 = null;
   spectrumTarget.rx2 = null;
+  spectrumTarget.rx3 = null;
   spectrumSmooth.rx1 = null;
   spectrumSmooth.rx2 = null;
+  spectrumSmooth.rx3 = null;
   waterfallQueues.rx1.length = 0;
   waterfallQueues.rx2.length = 0;
-  for (const id of ["rx1Waterfall", "rx2Waterfall"]) {
+  waterfallQueues.rx3.length = 0;
+  for (const id of ["rx1Waterfall", "rx2Waterfall", "rx3Waterfall"]) {
     const canvas = $(id);
     if (canvas) { canvas.width = 0; canvas.height = 0; }
   }

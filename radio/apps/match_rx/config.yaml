@@ -19,6 +19,9 @@ radio:
   # Frequencies/modulation remain the legacy bench profile, not verified 2027 RF parameters.
   rx1_uri: ip:192.168.2.1
   rx2_uri: ip:192.168.3.1
+  # Optional third receiver listens to the opponent's broadcast information wave.
+  rx3_enabled: false
+  rx3_uri: ""
   rtl_driver_library_dir: ""
   sample_rate: 2000000
   rx_rf_port: A_BALANCED
@@ -94,7 +97,7 @@ referee:
 
 # Match recording starts after consecutive referee 0x0001 game_progress=4
 # frames and stops after game_progress=5 plus post_roll_sec. IQ is taken from
-# each receiver's existing filtered stream, so no second process opens the SDR.
+# each active receiver's existing filtered stream, so no second process opens the SDR.
 recording:
   enabled: true
   auto_start: true
@@ -118,7 +121,7 @@ recording:
     min_free_gb: 15.0
     # The live flowgraph is 2 MS/s. Integer decimation to 1 MS/s plus
     # block-scaled CI8 cuts the predictable payload to about 2.4 GB per
-    # 10 minutes for both receivers before the optional light zlib gain.
+    # 10 minutes for two active receivers before the optional light zlib gain; enabling RX3 adds another stream.
     output_sample_rate: 1000000
     segment_sec: 30.0
     queue_chunks: 64
@@ -129,7 +132,7 @@ recording:
     compression: zstd
     compression_level: 1
     queue_size: 4096
-    topics: "/rm_gfsk_node/status,/rm_gfsk_node/frames,/rm_gfsk_node/referee_bridge,/rm_gfsk_node/setters_json,/rm_gfsk_interference_node/status,/rm_gfsk_interference_node/frames,/rm_gfsk_interference_node/referee_bridge,/rm_gfsk_interference_node/setters_json,/rm_referee_serial_node/status,/rm_referee_serial_node/rx_frames,/rm_referee_serial_node/tx_frames,/rm_referee_serial_node/raw_rx,/rm_referee_serial_node/referee_bridge,/rm_radar_integration/status,/rm_radar_algorithm/telemetry,/rm_radar_algorithm/radar_cmd,/rm_radar_algorithm/armor_events,/rm_radar_algorithm/adaptive_armor_config,/rm_radar_algorithm/adaptive_armor"
+    topics: "/rm_gfsk_node/status,/rm_gfsk_node/frames,/rm_gfsk_node/referee_bridge,/rm_gfsk_node/setters_json,/rm_gfsk_interference_node/status,/rm_gfsk_interference_node/frames,/rm_gfsk_interference_node/referee_bridge,/rm_gfsk_interference_node/setters_json,/rm_gfsk_opponent_node/status,/rm_gfsk_opponent_node/frames,/rm_gfsk_opponent_node/referee_bridge,/rm_gfsk_opponent_node/setters_json,/rm_referee_serial_node/status,/rm_referee_serial_node/rx_frames,/rm_referee_serial_node/tx_frames,/rm_referee_serial_node/raw_rx,/rm_referee_serial_node/referee_bridge,/rm_radar_integration/status,/rm_radar_algorithm/telemetry,/rm_radar_algorithm/radar_cmd,/rm_radar_algorithm/armor_events,/rm_radar_algorithm/adaptive_armor_config,/rm_radar_algorithm/adaptive_armor"
 
 radar_integration:
   enabled: true

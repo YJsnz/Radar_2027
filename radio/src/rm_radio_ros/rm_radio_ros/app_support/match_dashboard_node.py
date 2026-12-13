@@ -32,6 +32,7 @@ from ..core.radio_config import (
     BROADCAST_RX_GAIN_MIN,
     BROADCAST_RX_GAIN_MAX,
     broadcast_rx_setters_for_side,
+    opponent_broadcast_rx_setters_for_side,
     interference_rx_setters_for_side_level,
     interference_setters_for_side_level,
 )
@@ -61,6 +62,14 @@ ADAPTIVE_ARMOR_STATUS_TOPIC = "/rm_radar_algorithm/adaptive_armor"
 
 def _now() -> float:
     return time.time()
+
+
+def _rx_role_label(role: str) -> str:
+    return {
+        "rx1": "RX1 信息波",
+        "rx2": "RX2 干扰波",
+        "rx3": "RX3 对方信息波",
+    }.get(role, role)
 
 
 def _pid_is_alive(pid: Any) -> bool:
@@ -159,14 +168,16 @@ class DashboardState:
     effective_radio_side: str = "red"
     effective_interference_level: int = 1
     # 智能模式：干扰等级/红蓝方接收参数完全跟随裁判串口(0x020E/0x0201)自动切换。
-    # 关闭后进入手动模式，可在运行中动态设置红蓝方与干扰等级并热下发给两路 RX 节点。
+    # 关闭后进入手动模式，可在运行中动态设置红蓝方与干扰等级并热下发给对应 RX 节点。
     intelligent_mode: bool = True
+    rx3_enabled: bool = False
     broadcast_gain: float = BROADCAST_RX_GAIN_DEFAULT
     broadcast_gain_min: float = BROADCAST_RX_GAIN_MIN
     broadcast_gain_max: float = BROADCAST_RX_GAIN_MAX
     sdr_uris: dict[str, str] = field(default_factory=lambda: {
         "rx1": "ip:192.168.2.1",
         "rx2": "ip:192.168.3.1",
+        "rx3": "",
     })
     referee: dict[str, Any] = field(default_factory=lambda: {
         "port": "/dev/serial/by-id/usb-FTDI_FT232R_USB_UART_A5069RR4-if00-port0",
@@ -223,10 +234,11 @@ class RadioDashboardNode(Node):
             self._event('error', f'装甲配置未加载：{error}')
 
         qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-        # 手动模式下由面板直接热下发两路 RX 接收参数（与 referee 自动下发共用同一 topic）。
+        # 手动模式下由面板直接热下发 RX 接收参数（与 referee 自动下发共用同一 topic）。
         rx_ctrl_qos = QoSProfile(depth=10, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.broadcast_rx_setters_pub = self.create_publisher(String, "/rm_gfsk_node/setters_json", rx_ctrl_qos)
         self.interference_rx_setters_pub = self.create_publisher(String, "/rm_gfsk_interference_node/setters_json", rx_ctrl_qos)
+        self.opponent_rx_setters_pub = self.create_publisher(String, "/rm_gfsk_opponent_node/setters_json", rx_ctrl_qos)
         self.armor_config_pub = self.create_publisher(String, CONFIG_TOPIC, qos)
         self._publish_armor_config()
 
@@ -234,6 +246,7 @@ class RadioDashboardNode(Node):
         for node_name, role in [
             ("/rm_gfsk_node", "rx1"),
             ("/rm_gfsk_interference_node", "rx2"),
+            ("/rm_gfsk_opponent_node", "rx3"),
         ]:
             self.create_subscription(String, f"{node_name}/status", self._status_callback(role), 10)
             self.create_subscription(String, f"{node_name}/frames", self._frames_callback(role), 10)
@@ -330,6 +343,8 @@ class RadioDashboardNode(Node):
         ).strip().lower() in {"1", "true", "yes", "on"}
         self.state.sdr_uris["rx1"] = os.environ.get("RX1_URI", os.environ.get("RX_URI", self.state.sdr_uris["rx1"]))
         self.state.sdr_uris["rx2"] = os.environ.get("RX2_URI", self.state.sdr_uris["rx2"])
+        self.state.sdr_uris["rx3"] = os.environ.get("RX3_URI", self.state.sdr_uris["rx3"])
+        self.state.rx3_enabled = os.environ.get("RX3_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
         self.state.referee["port"] = os.environ.get("REFEREE_PORT", self.state.referee["port"])
         self.state.referee["baudrate"] = int(os.environ.get("REFEREE_BAUDRATE", self.state.referee["baudrate"]))
         self.state.referee["sender_id"] = int(os.environ.get(
@@ -622,7 +637,7 @@ class RadioDashboardNode(Node):
         ).start()
 
     def _sdr_roles_unlocked(self) -> tuple[str, ...]:
-        return ("rx1", "rx2")
+        return ("rx1", "rx2", "rx3") if self.state.rx3_enabled else ("rx1", "rx2")
 
     def _workspace_root(self) -> Path:
         for candidate in self._candidate_workspace_roots():
@@ -657,6 +672,8 @@ class RadioDashboardNode(Node):
         env["INTERFERENCE_LEVEL"] = str(self.state.interference_level)
         env["RX1_URI"] = self.state.sdr_uris["rx1"]
         env["RX2_URI"] = self.state.sdr_uris["rx2"]
+        env["RX3_URI"] = self.state.sdr_uris["rx3"]
+        env["RX3_ENABLED"] = "true" if self.state.rx3_enabled else "false"
         if process_name == "rx":
             env.setdefault("RM_RADIO_RX_TRACKING", "true")
         return env
@@ -684,8 +701,11 @@ class RadioDashboardNode(Node):
             f"radio_side:={self.state.radio_side}",
             f"rx1_uri:={self.state.sdr_uris['rx1']}",
             f"rx2_uri:={self.state.sdr_uris['rx2']}",
+            f"rx3_enabled:={'true' if self.state.rx3_enabled else 'false'}",
+            f"rx3_uri:={self.state.sdr_uris['rx3']}",
             f"broadcast_demod_mode:={os.environ.get('BROADCAST_DEMOD_MODE', 'rm2027')}",
             f"broadcast_setters_json:={json.dumps(broadcast_rx_setters_for_side(self.state.radio_side, self.state.broadcast_gain))}",
+            f"opponent_broadcast_setters_json:={json.dumps(opponent_broadcast_rx_setters_for_side(self.state.radio_side, self.state.broadcast_gain))}",
             f"broadcast_air_extractor_access_code_bits:={os.environ.get('BROADCAST_ACCESS_CODE_BITS', '40')}",
             f"broadcast_air_extractor_max_access_hamming:={os.environ.get('BROADCAST_MAX_ACCESS_HAMMING', '6')}",
             f"broadcast_air_extractor_max_length_hamming:={os.environ.get('BROADCAST_MAX_LENGTH_HAMMING', '2')}",
@@ -873,6 +893,7 @@ class RadioDashboardNode(Node):
                     "interference_level": self.state.effective_interference_level,
                 },
                 "intelligent_mode": self.state.intelligent_mode,
+                "rx3_enabled": self.state.rx3_enabled,
                 "sdr_uris": dict(self.state.sdr_uris),
                 "referee": dict(self.state.referee),
                 "statuses": self.state.statuses,
@@ -924,7 +945,7 @@ class RadioDashboardNode(Node):
         current = _now() if now is None else float(now)
         window = max(0.1, float(window_sec))
         cutoff = current - window
-        counts = {"rx1": 0, "rx2": 0}
+        counts = {"rx1": 0, "rx2": 0, "rx3": 0}
         for item in self.state.frames:
             role = item.get("role")
             if role not in counts:
@@ -939,6 +960,7 @@ class RadioDashboardNode(Node):
             "window_sec": window,
             "rx1_hz": counts["rx1"] / window,
             "rx2_hz": counts["rx2"] / window,
+            "rx3_hz": counts["rx3"] / window,
         }
 
     def _rx1_gain_snapshot_unlocked(self) -> dict[str, Any]:
@@ -1018,11 +1040,11 @@ class RadioDashboardNode(Node):
     def _command_completeness_health_unlocked(self, role: str, now: float) -> dict[str, Any]:
         entry = self.state.statuses.get(role) or {}
         data = entry.get("data") if isinstance(entry.get("data"), dict) else {}
-        label = "信息波" if role == "rx1" else "干扰波"
+        label = "对方信息波" if role == "rx3" else "信息波" if role == "rx1" else "干扰波"
         if not entry or data.get("started") is not True:
             return {"state": "unknown", "last_seen_age_sec": None, "message": f"{label}节点未就绪，业务帧待检测"}
         latest = self._latest_frames_by_command_unlocked(role)
-        expected = EXPECTED_BROADCAST_COMMANDS if role == "rx1" else {EXPECTED_INTERFERENCE_COMMAND: "密钥"}
+        expected = EXPECTED_BROADCAST_COMMANDS if role in {"rx1", "rx3"} else {EXPECTED_INTERFERENCE_COMMAND: "密钥"}
         uptime = self._role_uptime_unlocked(role, now)
         missing = [command for command in expected if command not in latest]
         stale = {
@@ -1053,7 +1075,7 @@ class RadioDashboardNode(Node):
     def _tuning_health_unlocked(self, role: str, now: float) -> dict[str, Any]:
         entry = self.state.statuses.get(role) or {}
         data = entry.get("data") if isinstance(entry.get("data"), dict) else {}
-        label = "RX1 信息波" if role == "rx1" else "RX2 干扰波"
+        label = _rx_role_label(role)
         if not entry or data.get("started") is not True:
             return {"state": "unknown", "last_seen_age_sec": None, "message": f"{label}未运行，调谐参数待检测"}
         side = self.state.effective_radio_side if self.state.effective_radio_side in ("red", "blue") else "red"
@@ -1061,6 +1083,8 @@ class RadioDashboardNode(Node):
         expected = (
             broadcast_rx_setters_for_side(side, self.state.broadcast_gain)
             if role == "rx1"
+            else opponent_broadcast_rx_setters_for_side(side, self.state.broadcast_gain)
+            if role == "rx3"
             else interference_rx_setters_for_side_level(side, level)
         )
         setters = data.get("last_setters") if isinstance(data.get("last_setters"), dict) else {}
@@ -1079,7 +1103,7 @@ class RadioDashboardNode(Node):
                 "last_seen_age_sec": None,
                 "message": f"{label}频点不一致：实际 {actual_center / 1e6:.3f} MHz，期望 {expected_center / 1e6:.3f} MHz（{side} L{level}）",
             }
-        if role == "rx1":
+        if role in {"rx1", "rx3"}:
             gain = data.get("rx_gain") if isinstance(data.get("rx_gain"), dict) else {}
             actual_gain = self._number_or_none(gain.get("gain_db"))
             if actual_gain is None:
@@ -1088,14 +1112,14 @@ class RadioDashboardNode(Node):
                 return {
                     "state": "warn",
                     "last_seen_age_sec": None,
-                    "message": f"RX1 实际增益 {actual_gain:.1f} dB，与面板设置 {self.state.broadcast_gain:.1f} dB 不一致",
+                    "message": f"{label}实际增益 {actual_gain:.1f} dB，与面板设置 {self.state.broadcast_gain:.1f} dB 不一致",
                 }
         return {"state": "ok", "last_seen_age_sec": None, "message": f"{label}频点与有效阵营/等级一致"}
 
     def _signal_health_unlocked(self, role: str, now: float) -> dict[str, Any]:
         entry = self.state.statuses.get(role) or {}
         data = entry.get("data") if isinstance(entry.get("data"), dict) else {}
-        label = "RX1 信息波" if role == "rx1" else "RX2 干扰波"
+        label = _rx_role_label(role)
         decoder = data.get("decoder") if isinstance(data.get("decoder"), dict) else {}
         iq = decoder.get("iq_diagnostics") if isinstance(decoder.get("iq_diagnostics"), dict) else {}
         if not entry or data.get("started") is not True:
@@ -1135,7 +1159,7 @@ class RadioDashboardNode(Node):
     def _decode_quality_health_unlocked(self, role: str, now: float) -> dict[str, Any]:
         entry = self.state.statuses.get(role) or {}
         data = entry.get("data") if isinstance(entry.get("data"), dict) else {}
-        label = "RX1 信息波" if role == "rx1" else "RX2 干扰波"
+        label = _rx_role_label(role)
         pipeline = data.get("reception_pipeline") if isinstance(data.get("reception_pipeline"), dict) else {}
         if not entry or data.get("started") is not True:
             return {"state": "unknown", "last_seen_age_sec": None, "message": f"{label}未运行，解码质量待检测"}
@@ -1166,7 +1190,7 @@ class RadioDashboardNode(Node):
         return {"state": state, "last_seen_age_sec": 0.0, "message": f"{label}最近 10 秒：{details}"}
 
     def _spectrum_health_unlocked(self, role: str, now: float) -> dict[str, Any]:
-        label = "RX1 信息波" if role == "rx1" else "RX2 干扰波"
+        label = _rx_role_label(role)
         status = self.state.statuses.get(role) or {}
         data = status.get("data") if isinstance(status.get("data"), dict) else {}
         if not status or data.get("started") is not True:
@@ -1322,9 +1346,14 @@ class RadioDashboardNode(Node):
             "radar_integration": self._status_health("radar_integration", now),
             "vision_radar": self._status_health("vision_radar", now),
         }
+        receive_roles = ["rx1", "rx2"]
+        if self.state.rx3_enabled:
+            modules["rx3"] = self._status_health("rx3", now)
+            receive_roles.append("rx3")
         rates = self._reception_rates_unlocked(now=now)
         window = float(rates["window_sec"])
-        for role, label in (("rx1", "信息波"), ("rx2", "干扰波")):
+        for role in receive_roles:
+            label = {"rx1": "信息波", "rx2": "干扰波", "rx3": "对方信息波"}[role]
             rate = float(rates[f"{role}_hz"])
             modules[f"{role}_frame_rate"] = self._frame_rate_health_unlocked(role, label, rate, window, now)
             modules[f"{role}_business_frames"] = self._command_completeness_health_unlocked(role, now)
@@ -1337,7 +1366,7 @@ class RadioDashboardNode(Node):
         modules["coordinate_coverage"] = self._coordinate_coverage_health_unlocked()
         modules["vision_performance"] = self._vision_performance_health_unlocked(now)
         modules["display_performance"] = self._display_health_unlocked(now)
-        for role in ("rx1", "rx2"):
+        for role in receive_roles:
             check = self.state.sdr_checks.get(role, {})
             available = check.get("available")
             if available is False:
@@ -1418,9 +1447,11 @@ class RadioDashboardNode(Node):
 
     def _frequency_plan_unlocked(self) -> dict[str, Any]:
         side = self.state.effective_radio_side if self.state.effective_radio_side in BROADCAST_FREQUENCIES else "red"
+        opponent_side = "blue" if side == "red" else "red"
         level = self.state.effective_interference_level if self.state.effective_interference_level in (1, 2, 3) else 1
         return {
             "broadcast_hz": BROADCAST_FREQUENCIES[side],
+            "opponent_broadcast_hz": BROADCAST_FREQUENCIES[opponent_side],
             "interference": {
                 "level": level,
                 **interference_setters_for_side_level(side, level),
@@ -1474,10 +1505,20 @@ class RadioDashboardNode(Node):
                 self.state.broadcast_gain = gain
 
             sdr_uris = data.get("sdr_uris")
+            requested_rx3_enabled = bool(data.get("rx3_enabled", self.state.rx3_enabled))
+            candidate_uris = dict(self.state.sdr_uris)
             if isinstance(sdr_uris, dict):
-                for role in ("rx1", "rx2"):
+                for role in ("rx1", "rx2", "rx3"):
                     if role in sdr_uris:
-                        self.state.sdr_uris[role] = str(sdr_uris[role]).strip()
+                        candidate_uris[role] = str(sdr_uris[role]).strip()
+            if requested_rx3_enabled:
+                rx3_uri = candidate_uris.get("rx3", "")
+                if not re.fullmatch(r"(?:ip|usb):[A-Za-z0-9._:-]+|rtlsdr:[A-Za-z0-9._-]+", rx3_uri):
+                    raise ValueError("启用 RX3 时必须配置有效的 ip:/usb:/rtlsdr: URI")
+                if rx3_uri in {candidate_uris.get("rx1"), candidate_uris.get("rx2")}:
+                    raise ValueError("RX3 必须使用与 RX1、RX2 不同的 SDR")
+            self.state.sdr_uris = candidate_uris
+            self.state.rx3_enabled = requested_rx3_enabled
 
             referee = data.get("referee")
             if isinstance(referee, dict):
@@ -1537,28 +1578,34 @@ class RadioDashboardNode(Node):
             "radio.interference_level": self.state.interference_level,
             "radio.rx1_uri": self.state.sdr_uris["rx1"],
             "radio.rx2_uri": self.state.sdr_uris["rx2"],
+            "radio.rx3_enabled": self.state.rx3_enabled,
+            "radio.rx3_uri": self.state.sdr_uris["rx3"],
             "radio.broadcast_gain": self.state.broadcast_gain,
             "referee.port": self.state.referee["port"],
             "referee.baudrate": self.state.referee["baudrate"],
         })
 
     def _publish_manual_rx_setters_unlocked(self) -> dict[str, Any]:
-        """手动模式：按当前 side/level 计算两路 RX 接收参数并热下发到各自 setters_json。"""
+        """手动模式：按当前 side/level 更新接收器频点。"""
         side = self.state.radio_side if self.state.radio_side in ("red", "blue") else "red"
         level = int(self.state.interference_level) if int(self.state.interference_level) in (1, 2, 3) else 1
         self.state.effective_radio_side = side
         self.state.effective_interference_level = level
         broadcast_setters = broadcast_rx_setters_for_side(side, self.state.broadcast_gain)
+        opponent_setters = opponent_broadcast_rx_setters_for_side(side, self.state.broadcast_gain)
         interference_setters = interference_rx_setters_for_side_level(side, level)
         bmsg = String(); bmsg.data = json.dumps(broadcast_setters, ensure_ascii=False)
+        omsg = String(); omsg.data = json.dumps(opponent_setters, ensure_ascii=False)
         imsg = String(); imsg.data = json.dumps(interference_setters, ensure_ascii=False)
         self.broadcast_rx_setters_pub.publish(bmsg)
+        if self.state.rx3_enabled:
+            self.opponent_rx_setters_pub.publish(omsg)
         self.interference_rx_setters_pub.publish(imsg)
         self._event("rx_manual", f"手动下发 RX 参数：{side} L{level}")
-        return {"side": side, "level": level, "broadcast": broadcast_setters, "interference": interference_setters}
+        return {"side": side, "level": level, "broadcast": broadcast_setters, "opponent_broadcast": opponent_setters, "interference": interference_setters}
 
     def _publish_effective_rx_setters_unlocked(self) -> dict[str, Any]:
-        """智能模式：将裁判识别的阵营和干扰等级同时下发到两路 RX。"""
+        """智能模式：将裁判识别的阵营和干扰等级下发到对应 RX。"""
         side = self.state.effective_radio_side
         if side not in ("red", "blue"):
             side = self.state.radio_side if self.state.radio_side in ("red", "blue") else "red"
@@ -1568,13 +1615,17 @@ class RadioDashboardNode(Node):
         if level not in (1, 2, 3):
             level = 1
         broadcast_setters = broadcast_rx_setters_for_side(side, self.state.broadcast_gain)
+        opponent_setters = opponent_broadcast_rx_setters_for_side(side, self.state.broadcast_gain)
         interference_setters = interference_rx_setters_for_side_level(side, level)
         bmsg = String(); bmsg.data = json.dumps(broadcast_setters, ensure_ascii=False)
+        omsg = String(); omsg.data = json.dumps(opponent_setters, ensure_ascii=False)
         imsg = String(); imsg.data = json.dumps(interference_setters, ensure_ascii=False)
         self.broadcast_rx_setters_pub.publish(bmsg)
+        if self.state.rx3_enabled:
+            self.opponent_rx_setters_pub.publish(omsg)
         self.interference_rx_setters_pub.publish(imsg)
         self._event("rx_intelligent", f"裁判自动下发 RX 参数：{side} L{level}")
-        return {"side": side, "level": level, "broadcast": broadcast_setters, "interference": interference_setters}
+        return {"side": side, "level": level, "broadcast": broadcast_setters, "opponent_broadcast": opponent_setters, "interference": interference_setters}
 
     def _publish_broadcast_gain_unlocked(self) -> dict[str, Any]:
         side = (
@@ -1585,15 +1636,20 @@ class RadioDashboardNode(Node):
         if side not in ("red", "blue"):
             side = "red"
         setters = broadcast_rx_setters_for_side(side, self.state.broadcast_gain)
+        opponent_setters = opponent_broadcast_rx_setters_for_side(side, self.state.broadcast_gain)
         msg = String()
         msg.data = json.dumps(setters, ensure_ascii=False)
         self.broadcast_rx_setters_pub.publish(msg)
+        if self.state.rx3_enabled:
+            opponent_msg = String()
+            opponent_msg.data = json.dumps(opponent_setters, ensure_ascii=False)
+            self.opponent_rx_setters_pub.publish(opponent_msg)
         self._event(
             "rx1_gain",
             f"下发 RX1 manual gain={self.state.broadcast_gain:g} dB"
             f"（范围 {self.state.broadcast_gain_min:g}..{self.state.broadcast_gain_max:g} dB）",
         )
-        return setters
+        return {"broadcast": setters, "opponent_broadcast": opponent_setters}
 
     def _stream_snapshot(
         self,
@@ -1620,7 +1676,7 @@ class RadioDashboardNode(Node):
             frames = [
                 item
                 for item in self.state.frames
-                if item.get("role") in {"rx1", "rx2"}
+                if item.get("role") in {"rx1", "rx2", "rx3"}
                 and int(item.get("seq", 0) or 0) > int(after_sequence)
             ][: max(1, min(int(frame_limit), 64))]
             return {
@@ -1662,6 +1718,7 @@ class RadioDashboardNode(Node):
         spectrum_after = {
             "rx1": self._query_number(query, "rx1_after", 0.0),
             "rx2": self._query_number(query, "rx2_after", 0.0),
+            "rx3": self._query_number(query, "rx3_after", 0.0),
         }
         spectrum_tap = "filtered" if (query.get("tap") or ["raw"])[0].strip().lower() == "filtered" else "raw"
         last_generation = int(self._query_number(query, "generation", 0.0))
@@ -1767,6 +1824,7 @@ class RadioDashboardNode(Node):
             "render_fps",
             "rx1_hz",
             "rx2_hz",
+            "rx3_hz",
             "latency_ms",
             "transport_ms",
             "dropped_waterfall_rows",
@@ -1814,6 +1872,7 @@ class RadioDashboardNode(Node):
                     spectrum_after={
                         "rx1": self._query_number(query, "rx1_after", 0.0),
                         "rx2": self._query_number(query, "rx2_after", 0.0),
+                        "rx3": self._query_number(query, "rx3_after", 0.0),
                     },
                     spectrum_tap=(query.get("tap") or ["raw"])[0],
                 ),

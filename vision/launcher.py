@@ -677,16 +677,20 @@ class MatchLauncher(QMainWindow):
 
         self.rx1_device = StyledComboBox()
         self.rx2_device = StyledComboBox()
-        self.rx_device_status = QLabel("尚未扫描接收设备。请先刷新，再分别选择 RX1 和 RX2。")
+        self.rx3_device = StyledComboBox()
+        self.rx3_enabled = QCheckBox("启用 RX3 对方信息波接收")
+        self.rx_device_status = QLabel("尚未扫描接收设备。RX1/RX2 为必选，RX3 可选。")
         self.rx_device_status.setWordWrap(True)
         serial_form.addRow("RX1 信息波接收设备", self.rx1_device)
         serial_form.addRow("RX2 干扰波接收设备", self.rx2_device)
+        serial_form.addRow("RX3 对方信息波接收设备", self.rx3_device)
+        serial_form.addRow("第三路接收", self.rx3_enabled)
         rx_device_actions = QWidget()
         rx_device_actions_layout = QHBoxLayout(rx_device_actions)
         rx_device_actions_layout.setContentsMargins(0, 0, 0, 0)
         rx_device_actions_layout.setSpacing(10)
         self.refresh_rx_devices_button = QPushButton("刷新设备")
-        self.apply_rx_devices_button = QPushButton("应用并重启双路 RX")
+        self.apply_rx_devices_button = QPushButton("应用并重启 RX")
         self.apply_rx_devices_button.setObjectName("startButton")
         rx_device_actions_layout.addWidget(self.refresh_rx_devices_button)
         rx_device_actions_layout.addWidget(self.apply_rx_devices_button, 1)
@@ -998,6 +1002,8 @@ class MatchLauncher(QMainWindow):
         self.apply_rx_devices_button.clicked.connect(self._apply_rx_devices)
         self.rx1_device.currentIndexChanged.connect(self._update_rx_apply_state)
         self.rx2_device.currentIndexChanged.connect(self._update_rx_apply_state)
+        self.rx3_device.currentIndexChanged.connect(self._update_rx_apply_state)
+        self.rx3_enabled.toggled.connect(self._update_rx_apply_state)
 
     def _load_settings(self):
         global_config = self.config.get("global", {})
@@ -1105,14 +1111,27 @@ class MatchLauncher(QMainWindow):
         return {
             "rx1": str(radio_config.get("rx1_uri", "")).strip(),
             "rx2": str(radio_config.get("rx2_uri", "")).strip(),
+            "rx3": str(radio_config.get("rx3_uri", "")).strip(),
+            "rx3_enabled": bool(radio_config.get("rx3_enabled", False)),
         }
 
     def _populate_rx_device_boxes(self, devices, configured_uris):
-        for combo, role in ((self.rx1_device, "rx1"), (self.rx2_device, "rx2")):
+        self.rx3_enabled.blockSignals(True)
+        self.rx3_enabled.setChecked(configured_uris.get("rx3_enabled", False))
+        self.rx3_enabled.blockSignals(False)
+        for combo, role in (
+            (self.rx1_device, "rx1"),
+            (self.rx2_device, "rx2"),
+            (self.rx3_device, "rx3"),
+        ):
             configured_uri = configured_uris.get(role, "")
             combo.blockSignals(True)
             combo.clear()
             selected_index = -1
+            if role == "rx3":
+                combo.addItem("不启用 RX3", "")
+                combo.setItemData(0, True, Qt.UserRole + 1)
+                selected_index = 0 if not configured_uri else -1
             for device in devices:
                 uri = str(device.get("uri", "")).strip()
                 if not uri:
@@ -1144,7 +1163,7 @@ class MatchLauncher(QMainWindow):
         self.rx_device_status.setText("正在扫描 PlutoSDR 和 RTL-SDR；扫描期间启动台仍可操作。")
         self._append_log("正在扫描 IIO/PlutoSDR 与 Soapy/RTL-SDR 设备…")
         arguments = [str(RADIO_DEVICE_DISCOVERY_SCRIPT)]
-        for uri in (configured.get("rx1", ""), configured.get("rx2", "")):
+        for uri in (configured.get("rx1", ""), configured.get("rx2", ""), configured.get("rx3", "")):
             if uri:
                 arguments.extend(("--current-uri", uri))
         environment = QProcessEnvironment.systemEnvironment()
@@ -1201,7 +1220,7 @@ class MatchLauncher(QMainWindow):
         )
         if available_count:
             self.rx_device_status.setText(
-                f"发现 {available_count} 台可用接收设备。RX1/RX2 必须选择不同设备；"
+                f"发现 {available_count} 台可用接收设备。启用的 RX1/RX2/RX3 必须选择不同设备；"
                 "RTL-SDR 需已安装匹配的 Soapy 驱动。"
                 + (
                     f"另有 {inaccessible_plutos} 台 Pluto 已通过 USB 识别，但 IIO 无法打开；"
@@ -1243,23 +1262,31 @@ class MatchLauncher(QMainWindow):
         return (
             (self.rx1_device.currentData(), self.rx1_device.currentData(Qt.UserRole + 1) is True),
             (self.rx2_device.currentData(), self.rx2_device.currentData(Qt.UserRole + 1) is True),
+            (self.rx3_device.currentData(), self.rx3_device.currentData(Qt.UserRole + 1) is True),
         )
 
     def _update_rx_apply_state(self, *_args):
         if not hasattr(self, "apply_rx_devices_button"):
             return
-        (rx1_uri, rx1_available), (rx2_uri, rx2_available) = self._selected_rx_devices()
+        (rx1_uri, rx1_available), (rx2_uri, rx2_available), (rx3_uri, rx3_available) = self._selected_rx_devices()
+        rx3_valid = not self.rx3_enabled.isChecked() or bool(rx3_available and rx3_uri)
+        active_uris = [rx1_uri, rx2_uri] + ([rx3_uri] if self.rx3_enabled.isChecked() else [])
         self.apply_rx_devices_button.setEnabled(
-            bool(rx1_available and rx2_available and rx1_uri and rx2_uri and rx1_uri != rx2_uri)
+            bool(rx1_available and rx2_available and rx1_uri and rx2_uri and rx3_valid and len(set(active_uris)) == len(active_uris))
         )
 
     def _apply_rx_devices(self):
-        (rx1_uri, rx1_available), (rx2_uri, rx2_available) = self._selected_rx_devices()
+        (rx1_uri, rx1_available), (rx2_uri, rx2_available), (rx3_uri, rx3_available) = self._selected_rx_devices()
+        rx3_enabled = self.rx3_enabled.isChecked()
         if not rx1_available or not rx2_available:
             QMessageBox.warning(self, "设备尚未确认", "请先刷新设备，并为 RX1、RX2 各选择一台已检测到的设备。")
             return
-        if rx1_uri == rx2_uri:
-            QMessageBox.warning(self, "设备重复", "RX1 和 RX2 不能指向同一台设备。")
+        active_uris = [rx1_uri, rx2_uri] + ([rx3_uri] if rx3_enabled else [])
+        if rx3_enabled and not rx3_available:
+            QMessageBox.warning(self, "设备尚未确认", "启用 RX3 时，请先刷新并选择一台已检测到的第三台 SDR。")
+            return
+        if len(set(active_uris)) != len(active_uris):
+            QMessageBox.warning(self, "设备重复", "已启用的 RX1、RX2、RX3 必须分别使用不同 SDR。")
             return
 
         try:
@@ -1268,7 +1295,7 @@ class MatchLauncher(QMainWindow):
         except Exception as error:
             QMessageBox.critical(self, "无线电配置读取失败", str(error))
             return
-        if rtl_library_dir and any(str(uri).startswith("rtlsdr:") for uri in (rx1_uri, rx2_uri)):
+        if rtl_library_dir and any(str(uri).startswith("rtlsdr:") for uri in active_uris):
             driver_path = Path(rtl_library_dir).expanduser() / "librtlsdr.so.0"
             if not driver_path.is_file():
                 QMessageBox.warning(
@@ -1282,6 +1309,8 @@ class MatchLauncher(QMainWindow):
             update_config_values(RADIO_CONFIG_PATH, {
                 "radio.rx1_uri": str(rx1_uri),
                 "radio.rx2_uri": str(rx2_uri),
+                "radio.rx3_uri": str(rx3_uri or ""),
+                "radio.rx3_enabled": rx3_enabled,
             })
         except Exception as error:
             QMessageBox.critical(self, "无线电配置保存失败", str(error))
@@ -1295,7 +1324,8 @@ class MatchLauncher(QMainWindow):
         except Exception:
             pass
         payload = json.dumps({
-            "sdr_uris": {"rx1": str(rx1_uri), "rx2": str(rx2_uri)},
+            "sdr_uris": {"rx1": str(rx1_uri), "rx2": str(rx2_uri), "rx3": str(rx3_uri or "")},
+            "rx3_enabled": rx3_enabled,
             "persist": True,
         }).encode("utf-8")
         dashboard_synced = False
@@ -1319,7 +1349,7 @@ class MatchLauncher(QMainWindow):
             request_path.parent.mkdir(parents=True, exist_ok=True)
             temporary_path = request_path.with_name(f".{request_path.name}.{os.getpid()}.tmp")
             with temporary_path.open("w", encoding="utf-8") as request_file:
-                request_file.write(f"{rx1_uri}\n{rx2_uri}\n")
+                request_file.write(f"{rx1_uri}\n{rx2_uri}\n{rx3_uri if rx3_enabled else ''}\n")
                 request_file.flush()
                 os.fsync(request_file.fileno())
             os.chmod(temporary_path, 0o600)
@@ -1330,11 +1360,11 @@ class MatchLauncher(QMainWindow):
             return
 
         self._append_log(
-            f"已保存 RX1={rx1_uri}、RX2={rx2_uri}，正在请求无线电管理脚本仅重启双路 RX。"
+            f"已保存 RX1={rx1_uri}、RX2={rx2_uri}、RX3={rx3_uri if rx3_enabled else '关闭'}，正在请求无线电管理脚本重启接收链路。"
         )
         if dashboard_synced:
             self.rx_device_status.setText(
-                "配置已保存并提交 RX 切换请求。双路接收会短暂中断，裁判通信和 Dashboard 保持运行。"
+                "配置已保存并提交 RX 切换请求。接收链路会短暂中断，裁判通信和 Dashboard 保持运行。"
             )
         else:
             self.rx_device_status.setText(
