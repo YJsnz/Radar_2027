@@ -54,6 +54,8 @@ calibration:
 
 recording:
   enabled: false  # 启动比赛后自动录制相机画面与标定地图
+  raw_camera_enabled: true  # 同时保存无去畸变、无识别叠加的相机输入视频
+  raw_camera_max_width: 0  # 0 保留相机输入分辨率；设为正数时按宽度等比缩小
   fps: 20.0  # 录像时间轴与目标帧率
   codec: 'h264_nvenc'  # 优先使用RTX硬件H.264；不可用时自动回退libx264/mp4v/MJPG
   camera_max_width: 2560  # 只缩小宽度超过上限的输入；MindVision 1280×1024保持原尺寸

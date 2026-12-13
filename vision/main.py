@@ -264,12 +264,14 @@ record_video = bool(
     )
 )
 recording_config = config.get('recording', {})
+record_raw_camera = bool(record_video and recording_config.get('raw_camera_enabled', True))
 recording_fps = float(recording_config.get('fps', 20.0))
 recording_codec = str(recording_config.get('codec', 'h264_nvenc'))
 recording_max_catchup_seconds = float(recording_config.get('max_catchup_seconds', 1.0))
 recording_queue_size = int(recording_config.get('queue_size', 4))
 recording_map_max_width = int(recording_config.get('map_max_width', 1920))
 recording_camera_max_width = int(recording_config.get('camera_max_width', 2560))
+recording_raw_camera_max_width = int(recording_config.get('raw_camera_max_width', 0))
 recording_default_root = Path(recording_config.get('default_root', 'save_img'))
 if not recording_default_root.is_absolute():
     recording_default_root = Path(__file__).resolve().parent / recording_default_root
@@ -675,6 +677,7 @@ latest_vision_fps = 0.0
 latest_inference_ms = 0.0
 camera_frame_rate = RecentFrameRate(window_seconds=2.0)
 camera_frame_lock = threading.Lock()
+camera_raw_image = None
 
 
 def set_camera_error(message):
@@ -689,19 +692,20 @@ def set_camera_error(message):
     report_runtime_status(camera_ready=False, camera_error=normalized)
 
 
-def _publish_camera_frame_locked(image):
+def _publish_camera_frame_locked(image, raw_image=None):
     """Publish a frame while the camera frame lock is already held."""
-    global camera_image
+    global camera_image, camera_raw_image
     camera_image = image
+    camera_raw_image = image if raw_image is None else raw_image
     camera_frame_rate.mark()
 
 
-def publish_camera_frame(image):
+def publish_camera_frame(image, raw_image=None):
     """Publish one newly delivered frame and count it exactly once."""
     if image is None:
         return False
     with camera_frame_lock:
-        _publish_camera_frame_locked(image)
+        _publish_camera_frame_locked(image, raw_image)
     set_camera_error(None)
     return True
 
@@ -713,11 +717,32 @@ def snapshot_camera_frame():
         return None if image is None else image.copy()
 
 
+def snapshot_camera_frames(include_raw=False):
+    """Copy the processed and optional pre-processing input frames atomically."""
+    with camera_frame_lock:
+        image = camera_image
+        raw_image = camera_raw_image
+        if image is None:
+            return None, None
+        return (
+            image.copy(),
+            raw_image.copy() if include_raw and raw_image is not None else None,
+        )
+
+
+def snapshot_raw_camera_frame():
+    """Copy the latest camera input before undistortion and vision overlays."""
+    with camera_frame_lock:
+        image = camera_raw_image
+        return None if image is None else image.copy()
+
+
 def clear_camera_frame():
     """Drop a borrowed SDK view before its backing camera buffer is released."""
-    global camera_image
+    global camera_image, camera_raw_image
     with camera_frame_lock:
         camera_image = None
+        camera_raw_image = None
 
 # 双倍易伤触发策略配置
 _dv_cfg = config['double_vulnerability']
@@ -1229,7 +1254,7 @@ def mindvision_camera_get():
                     else:
                         active_camera_intrinsics_id = ''
                         frame = raw_frame
-                    _publish_camera_frame_locked(frame)
+                    _publish_camera_frame_locked(frame, raw_image=raw_frame)
 
                 try:
                     while not stop_requested:
@@ -2185,6 +2210,9 @@ elif camera_mode == 'video':
     thread_camera = threading.Thread(target=run_camera_worker, args=(video_capture_get,), daemon=True)
     thread_camera.start()
 
+if camera_image is not None and camera_raw_image is None:
+    camera_raw_image = camera_image
+
 initial_camera_frame = wait_for_initial_camera_frame(
     get_frame=snapshot_camera_frame,
     get_error=lambda: camera_error,
@@ -2236,6 +2264,11 @@ if (calibration_strategy == 'two_layer_mask'
 
 # 获取相机图像的画幅，限制点不超限
 img0 = initial_camera_frame
+initial_raw_camera_frame = (
+    snapshot_raw_camera_frame() if record_raw_camera else None
+)
+if record_raw_camera and initial_raw_camera_frame is None:
+    initial_raw_camera_frame = initial_camera_frame.copy()
 img_y = img0.shape[0]
 img_x = img0.shape[1]
 print(img0.shape)
@@ -2317,8 +2350,9 @@ if record_video:
             queue_size=recording_queue_size,
             map_max_width=recording_map_max_width,
             camera_max_width=recording_camera_max_width,
+            raw_camera_max_width=recording_raw_camera_max_width,
         )
-        video_recorder.prepare(map, img0)
+        video_recorder.prepare(map, img0, initial_raw_camera_frame)
         if recording_storage.is_external:
             print(
                 f"检测到外接硬盘 {recording_storage.mount_point} "
@@ -2355,6 +2389,7 @@ if record_video:
                 if recording_map_assets
                 else file_sha256(_pnp_pose_path)
             )
+        recording_status = video_recorder.snapshot()
         recording_manifest = {
             "schema": "shark.radar.vision_recording.v1",
             "match_run_id": match_run_id,
@@ -2376,6 +2411,12 @@ if record_video:
             ),
             "requested_codec": recording_codec,
             "requested_fps": recording_fps,
+            "raw_camera_enabled": record_raw_camera,
+            "raw_camera_max_width": recording_raw_camera_max_width,
+            "raw_camera_video": str(recording_status["raw_camera_path"])
+            if recording_status["raw_camera_path"]
+            else None,
+            "raw_camera_video_size": recording_status["raw_camera_size"],
         }
         manifest_path = recording_directory / "recording_manifest.json"
         temporary_manifest_path = recording_directory / ".recording_manifest.json.tmp"
@@ -2414,20 +2455,22 @@ def close_video_recorder():
             f"按 {recording_fps:g} FPS 采样 {status['submitted_frames']} 帧，"
             f"视频写入 {status['frames_written']} 帧，"
             f"编码队列拥塞丢弃 {status['dropped_frames']} 帧，"
-            f"平均双路写入 {status['average_write_ms']:.1f} ms/组"
+            f"平均多路写入 {status['average_write_ms']:.1f} ms/组"
         )
 
 
 atexit.register(close_video_recorder)
 
 
-def queue_recording_frame(map_frame, camera_frame):
-    """Submit one frame pair without performing codec or disk I/O here."""
+def queue_recording_frame(map_frame, camera_frame, raw_camera_frame=None):
+    """Submit synchronized map, processed camera and optional raw camera frames."""
     global recording_paths_announced, recording_error_announced, record_video
     if not record_video or video_recorder is None:
         return
 
-    accepted = video_recorder.submit(map_frame, camera_frame)
+    accepted = video_recorder.submit(
+        map_frame, camera_frame, raw_camera_frame=raw_camera_frame
+    )
     status = video_recorder.snapshot()
     if status["error"]:
         if not recording_error_announced:
@@ -2440,10 +2483,17 @@ def queue_recording_frame(map_frame, camera_frame):
         return
     if not recording_paths_announced and status["map_path"] and status["camera_path"]:
         print(f"地图录像: {status['map_path']}")
-        print(f"相机录像: {status['camera_path']}")
+        print(f"处理后相机录像: {status['camera_path']}")
+        if status["raw_camera_path"]:
+            print(f"未处理相机录像: {status['raw_camera_path']}")
         print(
             f"录像分辨率: 地图={status['map_size'][0]}x{status['map_size'][1]}，"
-            f"相机={status['camera_size'][0]}x{status['camera_size'][1]}"
+            f"处理后相机={status['camera_size'][0]}x{status['camera_size'][1]}"
+            + (
+                f"，未处理相机={status['raw_camera_size'][0]}x{status['raw_camera_size'][1]}"
+                if status["raw_camera_size"]
+                else ""
+            )
         )
         print(
             f"录像实际编码器: {status['selected_codec']} "
@@ -2455,13 +2505,26 @@ def queue_recording_frame(map_frame, camera_frame):
             recording_codec=status["selected_codec"],
             map_video=str(status["map_path"]),
             camera_video=str(status["camera_path"]),
+            raw_camera_video=(
+                str(status["raw_camera_path"]) if status["raw_camera_path"] else None
+            ),
             map_video_size=list(status["map_size"]),
             camera_video_size=list(status["camera_size"]),
+            raw_camera_video_size=(
+                list(status["raw_camera_size"]) if status["raw_camera_size"] else None
+            ),
         )
         recording_paths_announced = True
 
 
-def present_tracked_frame(map_frame, camera_frame, information_frame, started_at, diagnostics):
+def present_tracked_frame(
+    map_frame,
+    camera_frame,
+    information_frame,
+    started_at,
+    diagnostics,
+    raw_camera_frame=None,
+):
     """Present and record one frame from the track-centric pipeline."""
     global latest_vision_fps, latest_inference_ms, last_runtime_status_update
     global stop_requested
@@ -2511,7 +2574,7 @@ def present_tracked_frame(map_frame, camera_frame, information_frame, started_at
     cv2.imshow('map_main', cv2.resize(map_frame, tuple(config['ui']['map_display_size'])))
     cv2.imshow('img', cv2.resize(camera_frame, tuple(config['ui']['img_display_size'])))
 
-    queue_recording_frame(map_frame, camera_frame)
+    queue_recording_frame(map_frame, camera_frame, raw_camera_frame)
 
     key = cv2.waitKey(1) & 0xFF
     if key in (27, ord('q')):
@@ -2521,7 +2584,7 @@ def present_tracked_frame(map_frame, camera_frame, information_frame, started_at
 last_runtime_status_update = 0.0
 while not stop_requested:
     frame_index += 1
-    img0 = snapshot_camera_frame()
+    img0, raw_camera_frame = snapshot_camera_frames(include_raw=record_raw_camera)
     if img0 is None:
         time.sleep(0.001)
         continue
@@ -2568,7 +2631,12 @@ while not stop_requested:
                 3,
             )
         present_tracked_frame(
-            map, img0, information_ui_show, ts, tracked_result.diagnostics
+            map,
+            img0,
+            information_ui_show,
+            ts,
+            tracked_result.diagnostics,
+            raw_camera_frame,
         )
         continue
     # 第一层神经网络识别
@@ -2995,7 +3063,7 @@ while not stop_requested:
     img_show = cv2.resize(img0, tuple(config['ui']['img_display_size']))
     cv2.imshow('img', img_show)
     # 提交完整处理画面；后台按 recording 最大宽度等比缩放，屏幕窗口尺寸不参与录像。
-    queue_recording_frame(map, img0)
+    queue_recording_frame(map, img0, raw_camera_frame)
     key = cv2.waitKey(1) & 0xFF
     if key in (27, ord('q')):
         stop_requested = True

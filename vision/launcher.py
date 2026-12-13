@@ -589,9 +589,9 @@ class MatchLauncher(QMainWindow):
         toggle_layout.setHorizontalSpacing(18)
         toggle_layout.setVerticalSpacing(8)
         self.multi_car = QCheckBox("多车识别")
-        self.record_video_checkbox = QCheckBox("录制视觉画面 + 标定地图")
+        self.record_video_checkbox = QCheckBox("录制视觉画面 + 地图 + 原始输入")
         self.record_video_checkbox.setToolTip(
-            "启动比赛后自动录制；优先写入已挂载外接硬盘，未检测到时写入默认目录"
+            "启动比赛后同步录制地图、处理后相机和去畸变/识别叠加前的原始输入；优先写入已挂载外接硬盘"
         )
         self.blind_zone = QCheckBox("盲区预测")
         toggle_layout.addWidget(self.multi_car, 0, 0)

@@ -65,7 +65,7 @@ class _PyAVVideoWriter:
 
 
 class MatchVideoRecorder:
-    """Write synchronized map and camera videos at a stable wall-clock frame rate."""
+    """Write synchronized map, processed camera and optional raw camera videos."""
 
     def __init__(
         self,
@@ -75,6 +75,7 @@ class MatchVideoRecorder:
         max_catchup_seconds=1.0,
         map_max_width=None,
         camera_max_width=None,
+        raw_camera_max_width=None,
     ):
         self.output_directory = Path(output_directory)
         self.fps = float(fps)
@@ -84,18 +85,22 @@ class MatchVideoRecorder:
         self.max_catchup_frames = max(1, int(round(float(max_catchup_seconds) * self.fps)))
         self.map_max_width = self._normalize_max_width(map_max_width)
         self.camera_max_width = self._normalize_max_width(camera_max_width)
+        self.raw_camera_max_width = self._normalize_max_width(raw_camera_max_width)
         self.map_writer = None
         self.camera_writer = None
+        self.raw_camera_writer = None
         self.map_path = None
         self.camera_path = None
+        self.raw_camera_path = None
         self.map_size = None
         self.camera_size = None
+        self.raw_camera_size = None
         self.selected_codec = None
         self.selected_backend = None
         self.started_at = None
         self.frames_written = 0
         self._stream_workers = ThreadPoolExecutor(
-            max_workers=2,
+            max_workers=3,
             thread_name_prefix="match-video-stream",
         )
 
@@ -115,6 +120,10 @@ class MatchVideoRecorder:
             and self.camera_writer is not None
             and self.map_writer.isOpened()
             and self.camera_writer.isOpened()
+            and (
+                self.raw_camera_writer is None
+                or self.raw_camera_writer.isOpened()
+            )
         )
 
     @staticmethod
@@ -175,38 +184,55 @@ class MatchVideoRecorder:
         fourcc = cv2.VideoWriter_fourcc(*codec)
         return cv2.VideoWriter(str(path), fourcc, self.fps, size)
 
-    def _open(self, map_frame, camera_frame):
+    def _open(self, map_frame, camera_frame, raw_camera_frame=None):
         self.output_directory.mkdir(parents=True, exist_ok=True)
         self.map_size = self._target_size(map_frame, self.map_max_width)
         self.camera_size = self._target_size(camera_frame, self.camera_max_width)
+        self.raw_camera_size = (
+            self._target_size(raw_camera_frame, self.raw_camera_max_width)
+            if raw_camera_frame is not None
+            else None
+        )
 
         failures = []
         for codec, extension, backend in self._candidate_codecs():
             map_path = self.output_directory / f"map.{extension}"
             camera_path = self.output_directory / f"camera.{extension}"
+            raw_camera_path = self.output_directory / f"camera_raw.{extension}"
             map_writer = None
             camera_writer = None
+            raw_camera_writer = None
             try:
                 map_writer = self._create_writer(map_path, codec, backend, self.map_size)
                 camera_writer = self._create_writer(camera_path, codec, backend, self.camera_size)
-                if map_writer.isOpened() and camera_writer.isOpened():
+                if raw_camera_frame is not None:
+                    raw_camera_writer = self._create_writer(
+                        raw_camera_path, codec, backend, self.raw_camera_size
+                    )
+                if (
+                    map_writer.isOpened()
+                    and camera_writer.isOpened()
+                    and (raw_camera_writer is None or raw_camera_writer.isOpened())
+                ):
                     self.map_writer = map_writer
                     self.camera_writer = camera_writer
+                    self.raw_camera_writer = raw_camera_writer
                     self.map_path = map_path
                     self.camera_path = camera_path
+                    self.raw_camera_path = raw_camera_path if raw_camera_writer is not None else None
                     self.selected_codec = codec
                     self.selected_backend = backend
                     return
                 failures.append(f"{codec}/{backend}: 打开失败")
             except Exception as error:
                 failures.append(f"{codec}/{backend}: {error}")
-            for writer in (map_writer, camera_writer):
+            for writer in (map_writer, camera_writer, raw_camera_writer):
                 if writer is not None:
                     try:
                         writer.release()
                     except Exception:
                         pass
-            for failed_path in (map_path, camera_path):
+            for failed_path in (map_path, camera_path, raw_camera_path):
                 try:
                     failed_path.unlink()
                 except FileNotFoundError:
@@ -221,10 +247,10 @@ class MatchVideoRecorder:
             return frame
         return cv2.resize(frame, expected_size)
 
-    def prepare(self, map_frame, camera_frame):
-        """Open and warm both encoders before live frame submission begins."""
+    def prepare(self, map_frame, camera_frame, raw_camera_frame=None):
+        """Open and warm enabled encoders before live frame submission begins."""
         if not self.is_open:
-            self._open(map_frame, camera_frame)
+            self._open(map_frame, camera_frame, raw_camera_frame)
 
     @classmethod
     def _write_stream(cls, writer, frame, expected_size, frames_due):
@@ -232,8 +258,8 @@ class MatchVideoRecorder:
         for _ in range(frames_due):
             writer.write(frame)
 
-    def write(self, map_frame, camera_frame, now=None):
-        self.prepare(map_frame, camera_frame)
+    def write(self, map_frame, camera_frame, now=None, raw_camera_frame=None):
+        self.prepare(map_frame, camera_frame, raw_camera_frame)
 
         now = time.monotonic() if now is None else float(now)
         if self.started_at is None:
@@ -249,7 +275,7 @@ class MatchVideoRecorder:
             self.started_at += skipped / self.fps
             frames_due = self.max_catchup_frames
 
-        futures = (
+        futures = [
             self._stream_workers.submit(
                 self._write_stream,
                 self.map_writer,
@@ -264,7 +290,19 @@ class MatchVideoRecorder:
                 self.camera_size,
                 frames_due,
             ),
-        )
+        ]
+        if self.raw_camera_writer is not None:
+            if raw_camera_frame is None:
+                raise ValueError("启用了原始相机录像，但本帧没有原始相机画面")
+            futures.append(
+                self._stream_workers.submit(
+                    self._write_stream,
+                    self.raw_camera_writer,
+                    raw_camera_frame,
+                    self.raw_camera_size,
+                    frames_due,
+                )
+            )
         first_error = None
         for future in futures:
             try:
@@ -280,7 +318,7 @@ class MatchVideoRecorder:
     def release(self):
         self._stream_workers.shutdown(wait=True)
         first_error = None
-        for writer in (self.map_writer, self.camera_writer):
+        for writer in (self.map_writer, self.camera_writer, self.raw_camera_writer):
             if writer is not None:
                 try:
                     writer.release()
@@ -289,6 +327,7 @@ class MatchVideoRecorder:
                         first_error = error
         self.map_writer = None
         self.camera_writer = None
+        self.raw_camera_writer = None
         if first_error is not None:
             raise first_error
 
@@ -318,6 +357,7 @@ class AsyncMatchVideoRecorder:
         queue_size=4,
         map_max_width=None,
         camera_max_width=None,
+        raw_camera_max_width=None,
     ):
         self._recorder = MatchVideoRecorder(
             output_directory,
@@ -326,6 +366,7 @@ class AsyncMatchVideoRecorder:
             max_catchup_seconds=max_catchup_seconds,
             map_max_width=map_max_width,
             camera_max_width=camera_max_width,
+            raw_camera_max_width=raw_camera_max_width,
         )
         self._queue_size = max(1, int(queue_size))
         self._queue = deque()
@@ -346,8 +387,10 @@ class AsyncMatchVideoRecorder:
             "is_open": False,
             "map_path": None,
             "camera_path": None,
+            "raw_camera_path": None,
             "map_size": None,
             "camera_size": None,
+            "raw_camera_size": None,
             "frames_written": 0,
             "selected_codec": None,
             "selected_backend": None,
@@ -364,22 +407,24 @@ class AsyncMatchVideoRecorder:
             "is_open": self._recorder.is_open,
             "map_path": self._recorder.map_path,
             "camera_path": self._recorder.camera_path,
+            "raw_camera_path": self._recorder.raw_camera_path,
             "map_size": self._recorder.map_size,
             "camera_size": self._recorder.camera_size,
+            "raw_camera_size": self._recorder.raw_camera_size,
             "frames_written": self._recorder.frames_written,
             "selected_codec": self._recorder.selected_codec,
             "selected_backend": self._recorder.selected_backend,
         }
 
-    def prepare(self, map_frame, camera_frame):
-        """Open both encoders before the live loop so startup cannot overflow the queue."""
+    def prepare(self, map_frame, camera_frame, raw_camera_frame=None):
+        """Open enabled encoders before live frames arrive so startup cannot overflow the queue."""
         with self._condition:
             if self._input_frames:
                 raise RuntimeError("录像开始接收画面后不能再次预热编码器")
             if self._stopping or self._error is not None:
                 return False
         try:
-            self._recorder.prepare(map_frame, camera_frame)
+            self._recorder.prepare(map_frame, camera_frame, raw_camera_frame)
         except Exception as error:
             with self._condition:
                 self._error = error
@@ -390,9 +435,9 @@ class AsyncMatchVideoRecorder:
             self._status = self._current_recorder_status()
             return True
 
-    def submit(self, map_frame, camera_frame, now=None):
+    def submit(self, map_frame, camera_frame, now=None, raw_camera_frame=None):
         """
-        Sample and queue a frame pair without copying it or waiting for storage.
+        Sample and queue a synchronized frame group without waiting for storage.
 
         Callers must not mutate the submitted arrays after this method returns.
         The match pipelines naturally satisfy this by allocating their next
@@ -418,7 +463,7 @@ class AsyncMatchVideoRecorder:
             if len(self._queue) >= self._queue_size:
                 self._queue.popleft()
                 self._dropped_frames += 1
-            self._queue.append((map_frame, camera_frame, captured_at))
+            self._queue.append((map_frame, camera_frame, raw_camera_frame, captured_at))
             self._submitted_frames += 1
             self._queue_high_watermark = max(self._queue_high_watermark, len(self._queue))
             self._condition.notify()
@@ -432,10 +477,18 @@ class AsyncMatchVideoRecorder:
                         self._condition.wait()
                     if not self._queue and self._stopping:
                         break
-                    map_frame, camera_frame, captured_at = self._queue.popleft()
+                    map_frame, camera_frame, raw_camera_frame, captured_at = self._queue.popleft()
 
                 write_started_at = time.perf_counter()
-                self._recorder.write(map_frame, camera_frame, now=captured_at)
+                if raw_camera_frame is None:
+                    self._recorder.write(map_frame, camera_frame, now=captured_at)
+                else:
+                    self._recorder.write(
+                        map_frame,
+                        camera_frame,
+                        now=captured_at,
+                        raw_camera_frame=raw_camera_frame,
+                    )
                 write_seconds = time.perf_counter() - write_started_at
                 with self._condition:
                     self._encoded_pairs += 1
