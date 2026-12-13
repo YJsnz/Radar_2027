@@ -104,16 +104,28 @@ if calibration_strategy not in ('two_layer_mask', 'pnp_3d'):
     )
 test_config = config.get('global', {}).get('test', {})
 use_test_image = isinstance(test_config, dict) and bool(test_config.get('use_test_image', False))
+test_pnp = isinstance(test_config, dict) and bool(test_config.get('test_pnp', False))
 camera_mode = 'test' if use_test_image else config['global']['camera_mode']
+if test_pnp and calibration_strategy != 'pnp_3d':
+    raise SystemExit('global.test.test_pnp 仅适用于“三维 PnP”标定策略')
+if test_pnp and camera_mode != 'test':
+    raise SystemExit('启用 test_pnp 模拟参数时，必须同时启用 global.test.use_test_image')
 
 _pnp_pose_document = None
 _pnp_pose_path = None
 if calibration_strategy == 'pnp_3d':
     _project_root = Path(__file__).resolve().parents[1]
     _pnp_config = config.get('calibration', {}).get('pnp', {})
-    _pnp_pose_text = str(_pnp_config.get(
-        'pose_path', 'tool/data/map2027/pnp-pose-{side}.json')).format(
-            side=config.get('global', {}).get('state', 'B'))
+    _pose_side = config.get('global', {}).get('state', 'B')
+    if test_pnp:
+        _pnp_pose_text = str(test_config.get(
+            'test_pnp_pose_path',
+            'tool/data/map2027/pnp-temporary-test-B/'
+            'pnp-pose-B-axis-fixed-temporary-K.json'))
+    else:
+        _pnp_pose_text = str(_pnp_config.get(
+            'pose_path', 'tool/data/map2027/pnp-pose-{side}.json')).format(
+                side=_pose_side)
     _pnp_pose_path = Path(_pnp_pose_text).expanduser()
     if not _pnp_pose_path.is_absolute():
         _pnp_pose_path = (_project_root / _pnp_pose_path).resolve()
@@ -2238,6 +2250,7 @@ if calibration_strategy == 'pnp_3d':
         )
         print(
             f"PnP 地形投影已启用：side={state}，图像={img_x}×{img_y}，"
+            f"参数来源={'模拟测试' if test_pnp else '正式位姿文件'}，"
             f"test_only={_pnp_pose_document.get('test_only')}；"
             "完整场地网格已加载，使用每个像素射线的第一可见交点"
         )
