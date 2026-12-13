@@ -387,6 +387,10 @@ fi
 rx2_setters="{\"cen_f\":$int_freq,\"center_F\":$int_freq,\"BW\":$int_bw,\"LowPass\":$int_lp,\"bw_re\":$int_bw,\"sncy\":\"sncy_gr\",\"sen_re\":$int_sen,\"rx_tracking\":true,\"GainMode\":\"$INTERFERENCE_RX_GAIN_MODE\",\"Gain\":$INTERFERENCE_RX_GAIN}"
 
 start_rx_service() {
+  local -a rx3_launch_args=("rx3_enabled:=$RUN_RX3")
+  if is_true "$RUN_RX3"; then
+    rx3_launch_args+=("rx3_uri:=$RX3_URI")
+  fi
 if is_true "$RUN_RX"; then
   # GNU Radio fmcomms2 source 不设置 rf_port_select；按板卡接线预设 IIO RX。
   # 本机 Pluto 使用 A_BALANCED；原 E310 配置使用 B_BALANCED。
@@ -438,8 +442,7 @@ if is_true "$RUN_RX"; then
     radio_side:="$RM_RADIO_SIDE" \
     rx1_uri:="$RX1_URI" \
     rx2_uri:="$RX2_URI" \
-    rx3_enabled:="$RUN_RX3" \
-    rx3_uri:="$RX3_URI" \
+    "${rx3_launch_args[@]}" \
     interference_level:="$INTERFERENCE_LEVEL" \
     broadcast_setters_json:="$rx1_setters" \
     opponent_broadcast_setters_json:="$rx3_setters" \
