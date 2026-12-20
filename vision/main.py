@@ -59,6 +59,7 @@ from RM_serial_py.ser_api import build_send_packet, receive_packet, Radar_decisi
 from runtime_status import initialize_runtime_status, update_runtime_status
 from referee_transport import RefereeTransport, normalize_transport_mode
 from recording_storage import prepare_match_recording_directory
+from gated_kalman import HybridGatedKalmanFilter
 from vision_telemetry import build_vision_telemetry, classify_legacy_target_names
 from video_recorder import AsyncMatchVideoRecorder
 from vehicle_color import VehicleColorMemory, analyze_armor_light_color
@@ -397,6 +398,7 @@ occlusion_hold_cfg = config.get('occlusion_hold', {})
 occlusion_hold_enabled = bool(occlusion_hold_cfg.get('enabled', True))
 occlusion_hold_max_time = float(occlusion_hold_cfg.get('max_hold_time', 0.0) or 0.0)
 occlusion_hold_cache = {}
+position_lock = threading.Lock()
 
 temporary_death_cfg = config.get('temporary_death_hold', {})
 temporary_death_enabled = bool(temporary_death_cfg.get('enabled', True))
@@ -559,13 +561,16 @@ def convert_projected_map_point(xy):
 
 
 def add_position_measurement(name, x, y, car_box=None, temporary_dead=False):
-    update_occlusion_hold(name, x, y, car_box, temporary_dead)
-    if isinstance(filter, SlidingWindowFilter):
-        filter.add_data(name, x, y)
-    else:
-        filter.add_data(name, x, y)
-    if compare_filter is not None:
-        compare_filter.add_data(name, x, y)
+    with position_lock:
+        result = filter.add_data(name, x, y)
+        if compare_filter is not None:
+            compare_filter.add_data(name, x, y)
+        if isinstance(filter, HybridGatedKalmanFilter):
+            if result is None:
+                return False
+            x, y = result
+        update_occlusion_hold(name, x, y, car_box, temporary_dead)
+        return True
 
 
 def update_occlusion_hold(name, x, y, car_box=None, temporary_dead=False):
@@ -581,31 +586,32 @@ def update_occlusion_hold(name, x, y, car_box=None, temporary_dead=False):
 
 
 def refresh_temporary_death_hold(car_box, excluded_names=None):
-    if not occlusion_hold_enabled or not temporary_death_enabled:
-        return None
-    excluded_names = excluded_names or set()
-    best_name = None
-    best_dist2 = temporary_death_max_dist * temporary_death_max_dist
-    current = _car_box_signature(car_box)
-    for name, item in occlusion_hold_cache.items():
-        if name in excluded_names:
-            continue
-        cached_box = item.get('car_box')
-        if not _same_car_box(car_box, cached_box):
-            continue
-        dx = current['center'][0] - cached_box['center'][0]
-        dy = current['center'][1] - cached_box['center'][1]
-        dist2 = dx * dx + dy * dy
-        if dist2 <= best_dist2:
-            best_dist2 = dist2
-            best_name = name
-    if best_name is None:
-        return None
-    occlusion_hold_cache[best_name]['last_seen_time'] = time.time()
-    occlusion_hold_cache[best_name]['last_seen_frame'] = frame_index
-    occlusion_hold_cache[best_name]['temporary_dead'] = True
-    guess_list[best_name] = False
-    return best_name
+    with position_lock:
+        if not occlusion_hold_enabled or not temporary_death_enabled:
+            return None
+        excluded_names = excluded_names or set()
+        best_name = None
+        best_dist2 = temporary_death_max_dist * temporary_death_max_dist
+        current = _car_box_signature(car_box)
+        for name, item in occlusion_hold_cache.items():
+            if name in excluded_names:
+                continue
+            cached_box = item.get('car_box')
+            if not _same_car_box(car_box, cached_box):
+                continue
+            dx = current['center'][0] - cached_box['center'][0]
+            dy = current['center'][1] - cached_box['center'][1]
+            dist2 = dx * dx + dy * dy
+            if dist2 <= best_dist2:
+                best_dist2 = dist2
+                best_name = name
+        if best_name is None:
+            return None
+        occlusion_hold_cache[best_name]['last_seen_time'] = time.time()
+        occlusion_hold_cache[best_name]['last_seen_frame'] = frame_index
+        occlusion_hold_cache[best_name]['temporary_dead'] = True
+        guess_list[best_name] = False
+        return best_name
 
 
 def apply_occlusion_hold(filtered_data):
@@ -849,48 +855,6 @@ for robot, points in config['blind_zone']['points'].items():
     guess_table[robot] = [tuple(point) for point in points]
 
 
-class MotionKalman2D:
-    def __init__(self, process_noise=1e-5, measurement_noise=1e-1):
-        self.kf = cv2.KalmanFilter(4, 2)
-        self.kf.measurementMatrix = np.array([
-            [1, 0, 0, 0],
-            [0, 1, 0, 0]], dtype=np.float32)
-        self.kf.processNoiseCov = np.eye(4, dtype=np.float32) * float(process_noise)
-        self.kf.measurementNoiseCov = np.eye(2, dtype=np.float32) * float(measurement_noise)
-        self.kf.errorCovPost = np.eye(4, dtype=np.float32)
-        self.kf.statePost = np.array([[0], [0], [0], [0]], dtype=np.float32)
-        self.last_measurement = None
-        self.last_update_time = time.time()
-
-    def update(self, measurement):
-        current_time = time.time()
-        dt = max(current_time - self.last_update_time, 1e-3)
-        self.last_update_time = current_time
-
-        self.kf.transitionMatrix = np.array([
-            [1, 0, dt, 0],
-            [0, 1, 0, dt],
-            [0, 0, 1, 0],
-            [0, 0, 0, 1]], dtype=np.float32)
-
-        if self.last_measurement is not None:
-            dx = float(measurement[0]) - float(self.last_measurement[0])
-            dy = float(measurement[1]) - float(self.last_measurement[1])
-            self.kf.processNoiseCov[2, 2] = min(0.5, 0.1 + abs(dx) / 10)
-            self.kf.processNoiseCov[3, 3] = min(0.5, 0.1 + abs(dy) / 10)
-
-        self.kf.predict()
-        z = np.array([[np.float32(measurement[0])], [np.float32(measurement[1])]])
-        self.kf.correct(z)
-        self.last_measurement = (float(measurement[0]), float(measurement[1]))
-
-    def get_estimate(self):
-        if self.last_measurement is None:
-            return None
-        s = self.kf.statePost
-        return float(s[0, 0]), float(s[1, 0])
-
-
 # 添加滑动窗口滤波器
 class SlidingWindowFilter:
     def __init__(self, window_size=5, max_inactive_time=2.0, threshold=100000.0, update_guess=True):
@@ -942,103 +906,6 @@ class SlidingWindowFilter:
         return filtered
 
 
-class HybridGatedKalmanFilter:
-    def __init__(self,
-                 prefilter_window=3,
-                 prefilter_mode='median',
-                 max_inactive_time=2.0,
-                 raw_jump_threshold=120.0,
-                 pred_jump_threshold=100.0,
-                 process_noise=1e-5,
-                 measurement_noise=1e-1,
-                 update_guess=True):
-        self.prefilter_window = max(1, int(prefilter_window))
-        self.prefilter_mode = prefilter_mode
-        self.max_inactive_time = float(max_inactive_time)
-        self.raw_jump_threshold = float(raw_jump_threshold)
-        self.pred_jump_threshold = float(pred_jump_threshold)
-        self.update_guess = update_guess
-
-        self.raw_windows = {}
-        self.kf_filters = {}
-        self.last_update = {}
-        self.last_raw = {}
-        self.process_noise = float(process_noise)
-        self.measurement_noise = float(measurement_noise)
-
-    def _ensure_target(self, name):
-        if name not in self.raw_windows:
-            self.raw_windows[name] = deque(maxlen=self.prefilter_window)
-        if name not in self.kf_filters:
-            self.kf_filters[name] = MotionKalman2D(
-                process_noise=self.process_noise,
-                measurement_noise=self.measurement_noise
-            )
-
-    def _prefilter_point(self, points):
-        xs = [p[0] for p in points]
-        ys = [p[1] for p in points]
-        if self.prefilter_mode == 'mean':
-            return float(sum(xs) / len(xs)), float(sum(ys) / len(ys))
-        return float(np.median(xs)), float(np.median(ys))
-
-    def add_data(self, name, x, y):
-        now = time.time()
-        self._ensure_target(name)
-
-        # 原始观测门控：抑制明显跳点
-        if name in self.last_raw:
-            dx = x - self.last_raw[name][0]
-            dy = y - self.last_raw[name][1]
-            if dx * dx + dy * dy > self.raw_jump_threshold * self.raw_jump_threshold:
-                return
-
-        self.raw_windows[name].append((x, y))
-        self.last_raw[name] = (x, y)
-        fx, fy = self._prefilter_point(self.raw_windows[name])
-
-        # 卡尔曼预测门控：观测偏离预测过大则丢弃该观测
-        kf_obj = self.kf_filters[name]
-        if kf_obj.last_measurement is not None:
-            pred = kf_obj.get_estimate()
-            if pred is not None:
-                pdx = fx - pred[0]
-                pdy = fy - pred[1]
-                if pdx * pdx + pdy * pdy > self.pred_jump_threshold * self.pred_jump_threshold:
-                    return
-
-        kf_obj.update((fx, fy))
-        self.last_update[name] = now
-        if self.update_guess:
-            guess_list[name] = False
-
-    def get_all_data(self):
-        current_time = time.time()
-        filtered = {}
-        to_remove = []
-
-        for name in list(self.kf_filters.keys()):
-            if current_time - self.last_update.get(name, 0) > self.max_inactive_time:
-                to_remove.append(name)
-                if self.update_guess:
-                    guess_list[name] = True
-                continue
-
-            estimate = self.kf_filters[name].get_estimate()
-            if estimate is not None:
-                filtered[name] = estimate
-            if self.update_guess:
-                guess_list[name] = False
-
-        for name in to_remove:
-            self.raw_windows.pop(name, None)
-            self.kf_filters.pop(name, None)
-            self.last_update.pop(name, None)
-            self.last_raw.pop(name, None)
-
-        return filtered
-
-
 def create_filter_by_type(config, filter_type, update_guess=True):
     if filter_type == "hybrid":
         filter_type = "hybrid_gated_kalman"
@@ -1059,7 +926,7 @@ def create_filter_by_type(config, filter_type, update_guess=True):
             pred_jump_threshold=float(hybrid_cfg.get('pred_jump_threshold', 100.0)),
             process_noise=float(hybrid_cfg.get('process_noise', 1e-5)),
             measurement_noise=float(hybrid_cfg.get('measurement_noise', 1e-1)),
-            update_guess=update_guess
+            guess_flags=guess_list if update_guess else None,
         )
     raise ValueError(f"Unsupported filter type: {filter_type}")
 
@@ -1724,7 +1591,8 @@ def ser_send():
                         target_output.state == TargetState.BLIND_PREDICTION
                     )
             else:
-                all_filter_data = apply_occlusion_hold(filter.get_all_data())
+                with position_lock:
+                    all_filter_data = apply_occlusion_hold(filter.get_all_data())
                 valid_send_names, occlusion_names = get_referee_target_states()
 
                 def update_send_map_entry(robot_name, allow_guess=False):
@@ -2925,8 +2793,8 @@ while not stop_requested:
                 continue
             X_M, Y_M = projected_point
             cv2.circle(img0, (int(point_x), int(point_y)), 6, (0, 255, 255), -1)
-            measured_names.add(best_cls)
-            add_position_measurement(best_cls, X_M, Y_M, (left, top, car_w, car_h))
+            if add_position_measurement(best_cls, X_M, Y_M, (left, top, car_w, car_h)):
+                measured_names.add(best_cls)
 
     for roi_idx, car_box in enumerate(roi_pos):
         if roi_idx in confirmed_roi_indices:
@@ -2959,8 +2827,9 @@ while not stop_requested:
         ser_y = int(1500 - map_xy[1]) * 10 / 10
         return map_xy, (ser_x, ser_y)
 
-    all_filter_data = apply_occlusion_hold(filter.get_all_data())
-    hold_cache_names = set(occlusion_hold_cache) if occlusion_hold_enabled else set()
+    with position_lock:
+        all_filter_data = apply_occlusion_hold(filter.get_all_data())
+        hold_cache_names = set(occlusion_hold_cache) if occlusion_hold_enabled else set()
     valid_position_names, current_occlusion_names = classify_legacy_target_names(
         measured_names,
         hold_cache_names,

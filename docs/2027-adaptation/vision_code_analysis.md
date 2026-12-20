@@ -114,7 +114,7 @@ referee = (display_x, 1500 - display_y)
 
 | 链路 | 位置 | 职责 |
 | --- | --- | --- |
-| legacy 滤波 | `main.py:677-893` | `MotionKalman2D`（每台一条 4 状态 CV）、`SlidingWindowFilter`、`HybridGatedKalmanFilter`、`create_filter_by_type` |
+| legacy 滤波 | `main.py` | `SlidingWindowFilter`、`create_filter_by_type`、`gated_kalman.py` 的 `HybridGatedKalmanFilter` |
 | hkust_tracker | `vision/tracking/`（5 模块） | 车级轨迹 + 全局身份分配 + 世界系卡尔曼 |
 
 ### 4.2 tracking/ 五模块
@@ -130,7 +130,7 @@ referee = (display_x, 1500 - display_y)
 - 遮挡保持 `occlusion_hold`（`main.py:289-292`、`:452-510`）：缓存 `{xy,last_seen_time,last_seen_frame,car_box,temporary_dead}`，超时 `max_hold_time=3`（0=永不释放）后删除；缺测时用缓存坐标补位并置 `guess_list=False`。
 - 假死保持 `temporary_death_hold`（`:294-299`、`:394`、`:464`、`:2505-2521`）：装甲板未确认但车框与历史一致（中心 ≤80px、尺寸变化 ≤35%）时，沿用旧编号并用当前车框重新投影，标记 `temporary_dead`，车框丢失 3.0s 后放弃。
 - 盲区预测（`blind_zone`）：`main.py:594-595` 的 `blind_zone_roles={'1','2','7'}` 是**硬编码**（未读 config 的 `roles`），`guess_table` 来自 `config.blind_zone.points`；发送侧 `send_point_guess`（`:1185`）在"标记进度 <120 且 4.7s 内无进度增长"时在两个预设点间交替（每 ID 独立 `guess_index`），进度一涨就重置计时。
-- 滤波：`filter.type` 三选一（`sliding_window` 默认 / `hybrid_gated_kalman` / `hybrid`）；滑窗 `window_size=5, max_inactive_time=2.0, threshold=100000`；门控卡尔曼先做 3 点中值预滤，原始跳变 >120 且相对预测 >100 判为 outlier。
+- 滤波：`filter.type` 三选一（`sliding_window` 默认 / `hybrid_gated_kalman` / `hybrid`）；滑窗 `window_size=5, max_inactive_time=2.0, threshold=100000`；门控卡尔曼按 ID 以首次投影点和零速度初始化。按单调时间和估计速度放宽原始位移与预测残差门限（基础值 120、100 地图像素），任一超限即拒绝。连续 3 个相邻间隔不超过 0.5 秒且相互邻近的拒绝点可重建轨迹。通过门控的点按时间对齐后预滤，遮挡缓存仅保存接受后的滤波坐标。
 
 ---
 
