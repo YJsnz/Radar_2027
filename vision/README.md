@@ -149,10 +149,10 @@ sudo udevadm control --reload-rules && sudo udevadm trigger
 
 ```bash
 # 车辆模型与静态装甲板模型
-python3 onnx2engine.py
+../tool/model_export/start.sh static
 
 # 可选：动态 batch 装甲板引擎（min=1, opt=8, max=16 @ 320x320）
-python3 scripts/build_armor_batch_engine.py \
+../tool/model_export/start.sh batch \
     --weights models/armor.pt \
     --output models/armor_batch.engine \
     --device 0

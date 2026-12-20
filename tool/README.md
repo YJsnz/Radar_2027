@@ -15,6 +15,7 @@
 | CAD 合成投影 | [`../experiments/projection/cad/`](../experiments/projection/cad/README.md) | 虚拟图像与投影模型对照 |
 | PnP 地形求交 | [`pnp/`](pnp/README.md) | 合成验证与射线求交 API |
 | 地图检查报告 | [`map_processing/check/`](map_processing/check/README.md) | 离线地图/标定审阅页 |
+| 模型导出 | [`model_export/`](model_export/README.md) | YOLOv5 导出、静态和动态 TensorRT 引擎 |
 
 ## 实验文件管理
 
