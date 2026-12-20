@@ -13,6 +13,17 @@ VISION_ROOT = Path(__file__).resolve().parent
 DEFAULT_RUNTIME_PATH = VISION_ROOT / 'map_runtime.yaml'
 
 
+def simulation_pose_path(strategy, test_config):
+    """仅三维比赛入口使用模拟位姿，标定输出仍走正式路径。"""
+    if strategy != 'pnp_3d' or not isinstance(test_config, dict) or not test_config.get('test_pnp'):
+        return None
+    path = Path(test_config.get(
+        'test_pnp_pose_path',
+        'tool/data/map2027/pnp-temporary-test-B/pnp-pose-B-axis-fixed-temporary-K.json',
+    )).expanduser()
+    return path if path.is_absolute() else (VISION_ROOT.parent / path).resolve()
+
+
 def file_sha256(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 

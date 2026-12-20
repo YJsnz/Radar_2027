@@ -189,3 +189,14 @@ assert Path('config.yaml').read_bytes() == before
                             env={**os.environ, 'QT_QPA_PLATFORM': 'offscreen'},
                             capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_switching_strategy_preserves_but_ignores_inactive_simulation():
+    from map_assets import simulation_pose_path
+
+    settings = {'test_pnp': True, 'test_pnp_pose_path': 'missing-test-pose.json'}
+    assert simulation_pose_path('two_layer_mask', settings) is None
+    assert simulation_pose_path('pnp_3d', settings) == ROOT / 'missing-test-pose.json'
+    assert simulation_pose_path('two_layer_mask', settings) is None
+    settings['test_pnp'] = False
+    assert simulation_pose_path('pnp_3d', settings) is None

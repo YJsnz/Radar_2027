@@ -70,7 +70,7 @@ from calibration_presets import (
 from config_editor import load_config, update_config_values
 from recording_storage import suggest_recording_storage
 from runtime_status import clear_runtime_status, read_runtime_status
-from map_assets import apply_map_runtime, map_binding, default_preset_name
+from map_assets import simulation_pose_path, apply_map_runtime, map_binding, default_preset_name
 from camera_calibration import validate_map_calibration
 
 
@@ -1465,9 +1465,9 @@ class MatchLauncher(QMainWindow):
             )
         else:
             try:
-                pose_path = self._pnp_pose_path_for_side(side)
+                pose_path = self._pnp_match_pose_path(side)
             except (IndexError, KeyError, ValueError) as error:
-                self.calibration_strategy_status.setText(f"三维 PnP 输出路径无效：{error}")
+                self.calibration_strategy_status.setText(f"三维 PnP 比赛路径无效：{error}")
                 return
             pose_status = "比赛所需位姿文件已存在" if pose_path.is_file() else "比赛所需位姿文件尚未生成"
             self.calibration_strategy_status.setText(
@@ -1587,6 +1587,10 @@ class MatchLauncher(QMainWindow):
     def _absolute_repo_path(value):
         selected = Path(str(value).strip()).expanduser()
         return selected.resolve() if selected.is_absolute() else (REPO_ROOT / selected).resolve()
+
+    def _pnp_match_pose_path(self, side):
+        simulated = simulation_pose_path("pnp_3d", self.config["global"].get("test"))
+        return simulated or self._pnp_pose_path_for_side(side)
 
     def _pnp_pose_path_for_side(self, side):
         template = self.pnp_pose_path.text().strip() or "tool/data/map2027/pnp-pose-{side}.json"
@@ -1728,7 +1732,8 @@ class MatchLauncher(QMainWindow):
         pose_path = None
         if strategy == "pnp_3d":
             try:
-                pose_path = self._pnp_pose_path_for_side(side)
+                pose_path = (self._pnp_pose_path_for_side(side) if is_pnp_solver
+                             else self._pnp_match_pose_path(side))
             except (IndexError, KeyError, ValueError) as error:
                 QMessageBox.warning(self, "PnP 位姿路径无效", str(error))
                 return
@@ -1746,7 +1751,7 @@ class MatchLauncher(QMainWindow):
                     self,
                     "缺少 PnP 位姿文件",
                     f"三维定位比赛需要当前己方（{side_name}）的位姿文件：\n{pose_path}\n\n"
-                    "请先选择“三维 PnP”并点击“标定”生成位姿；双层掩码方案不需要该文件。",
+                    "请检查模拟位姿路径，或关闭 test_pnp 后标定生成正式位姿。",
                 )
                 return
         if not self._save_configuration(show_message=False):

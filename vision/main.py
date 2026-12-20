@@ -24,7 +24,7 @@ from pathlib import Path
 import serial
 from camera_availability import wait_for_initial_camera_frame
 from camera_calibration import validate_camera_calibration, validate_map_calibration
-from map_assets import apply_map_runtime, map_binding, file_sha256, snapshot_map_assets
+from map_assets import simulation_pose_path, apply_map_runtime, map_binding, file_sha256, snapshot_map_assets
 from camera_intrinsics import CameraIntrinsicsError, load_runtime_intrinsics
 from information_ui import draw_information_ui
 import cv2
@@ -104,10 +104,9 @@ if calibration_strategy not in ('two_layer_mask', 'pnp_3d'):
     )
 test_config = config.get('global', {}).get('test', {})
 use_test_image = isinstance(test_config, dict) and bool(test_config.get('use_test_image', False))
-test_pnp = isinstance(test_config, dict) and bool(test_config.get('test_pnp', False))
+_simulation_pose = simulation_pose_path(calibration_strategy, test_config)
+test_pnp = _simulation_pose is not None
 camera_mode = 'test' if use_test_image else config['global']['camera_mode']
-if test_pnp and calibration_strategy != 'pnp_3d':
-    raise SystemExit('global.test.test_pnp 仅适用于“三维 PnP”标定策略')
 if test_pnp and camera_mode != 'test':
     raise SystemExit('启用 test_pnp 模拟参数时，必须同时启用 global.test.use_test_image')
 
@@ -118,10 +117,7 @@ if calibration_strategy == 'pnp_3d':
     _pnp_config = config.get('calibration', {}).get('pnp', {})
     _pose_side = config.get('global', {}).get('state', 'B')
     if test_pnp:
-        _pnp_pose_text = str(test_config.get(
-            'test_pnp_pose_path',
-            'tool/data/map2027/pnp-temporary-test-B/'
-            'pnp-pose-B-axis-fixed-temporary-K.json'))
+        _pnp_pose_text = _simulation_pose
     else:
         _pnp_pose_text = str(_pnp_config.get(
             'pose_path', 'tool/data/map2027/pnp-pose-{side}.json')).format(
@@ -642,7 +638,8 @@ else:
     loaded_arrays = (None, None)
     map_image = cv2.imread(config['paths']['map_images']['red' if state == 'R' else 'blue'])
 
-mask_image = cv2.imread(config['paths']['map_images']['mask'])
+mask_image = (cv2.imread(config['paths']['map_images']['mask'])
+              if calibration_strategy == 'two_layer_mask' else None)
 map_backup = cv2.imread(config['paths']['map_images']['backup'])
 
 # 导入战场每个高度的不同仿射变化矩阵
@@ -650,7 +647,7 @@ M_ground = loaded_arrays[0] if calibration_strategy == 'two_layer_mask' else Non
 M_height_r = loaded_arrays[1] if calibration_strategy == 'two_layer_mask' else None
 
 # 确定地图画面像素，保证不会溢出
-height, width = mask_image.shape[:2]
+height, width = (mask_image if calibration_strategy == 'two_layer_mask' else map_image).shape[:2]
 height -= 1
 width -= 1
 
