@@ -1,4 +1,6 @@
-# SHARK Radar Vision
+# YSU Radar Vision
+
+2027 运行入口见 [项目清单](../README.md) 和 [工具索引](../tool/README.md)。下文保留上游 2026 的设计背景。
 
 江南大学霞客湾校区 SHARK 战队 RoboMaster 2026 赛季**视觉雷达**。一台俯视全场的工业相机，经车辆检测、装甲板识别与双层仿射投影，输出对方机器人在 2800×1500 赛场地图上的坐标。
 
@@ -106,7 +108,7 @@ pip install -r requirements-acceleration.txt
 
 将 `config.yaml` 中的 `inference.preprocess_backend` 设为 `cvcuda` 可启用 CV-CUDA；默认 `opencv` 保留为兼容路径。另有可选 `cuda_kernel` 后端，使用 PyTorch 环境中的 Triton JIT 编译融合 CUDA 核函数，当前只支持 `legacy` 装甲板 ROI 拼接路径；它将 ROI 画布和预处理直接写入 TensorRT 输入，单画布 CUDA Graph 路径可省去输入复制。车辆整帧和 `hkust_tracker` 的分块路径仍使用 OpenCV；在 `hkust_tracker` 下选择该后端会明确报错。
 
-`cuda_kernel` 不需要 CV-CUDA wheel，但需要与 CUDA 版 PyTorch 兼容的 Triton。两种 GPU 预处理后端仍需用带标注的比赛录像复核类别、召回和定位误差，不能只按静态图速度决定默认值。完整性能数据和验收限制见 [视觉推理性能基线](../docs/2027-adaptation/vision_inference_baseline_20261121.md)。
+`cuda_kernel` 不需要 CV-CUDA wheel，但需要与 CUDA 版 PyTorch 兼容的 Triton。两种 GPU 预处理后端仍需用带标注的比赛录像复核类别、召回和定位误差，不能只按静态图速度决定默认值。完整性能数据和验收限制见 [视觉推理性能基线](../experiments/vision/vision_inference_baseline_20261121.md)。
 
 ### 4.3 迈德威视 MV-SUA133GC-T
 
@@ -147,10 +149,10 @@ sudo udevadm control --reload-rules && sudo udevadm trigger
 
 ```bash
 # 车辆模型与静态装甲板模型
-python3 onnx2engine.py
+../tool/model_export/start.sh static
 
 # 可选：动态 batch 装甲板引擎（min=1, opt=8, max=16 @ 320x320）
-python3 scripts/build_armor_batch_engine.py \
+../tool/model_export/start.sh batch \
     --weights models/armor.pt \
     --output models/armor_batch.engine \
     --device 0
@@ -240,7 +242,7 @@ python3 config_editor.py       # 单独改配置
 
 ### 7.2 己方阵营
 
-标定窗口的阵营选项会**自动写回 `config.yaml` 的 `global.state`**，红蓝方地图与标定文件（`arrays_test_red.npy` / `arrays_test_blue.npy`）随之切换。阵营配置不合法时启动会直接报错而不是默默用错的地图。
+标定窗口会把阵营写回 `config.yaml` 的 `global.state`。启用 `map_runtime.yaml` 时，双层方案使用 `calibration-2027/red.npy` 或 `blue.npy`。旧版 `arrays_test_*.npy`、配套点位和 `images-2026/` 供历史配置、地图制作和跨赛季拒绝测试使用，请保留原路径。
 
 ### 7.3 地图预制方案
 
@@ -316,13 +318,13 @@ source .venv/bin/activate
 python3 -m pytest tests -v
 ```
 
-`tests/` 下 11 个测试文件，覆盖标定预制、相机可用性、配置编辑、帧率统计、MVS 运行时、录像存储、裁判传输、运行时状态、轨迹链路、阵营颜色判定、视频录制。都不需要真实相机。
+`tests/` 覆盖标定预制、相机可用性、配置编辑、帧率统计、MVS 运行时、录像存储、裁判传输、运行时状态、轨迹链路、阵营颜色判定、视频录制。都不需要真实相机。
 
 辅助工具：
 
 ```bash
 python3 camera_availability.py     # 检查相机能否出图
-python3 make_mask.py               # 生成落点判断掩码
+../tool/map_processing/assets/start.sh mask --help  # 2027 双层掩码工具
 python3 frame_rate.py              # 帧率统计
 ```
 
@@ -349,7 +351,8 @@ shark-radar-vision/
 ├── information_ui.py           # 信息面板绘制
 ├── onnx2engine.py              # ONNX → TensorRT 引擎
 ├── export.py                   # YOLOv5 导出（上游）
-├── make_mask.py                # 落点掩码生成
+├── make_mask.py                # 仅用于 2026 手绘掩码，保存会覆盖旧版地图掩码
+├── legacy/                     # 历史 YOLOv8 训练日志，不作为当前引擎的版本证明
 ├── tracking/                   # 可选的轨迹中心链路
 │   ├── pipeline.py             # 链路编排
 │   ├── tracker.py              # 车辆轨迹管理
