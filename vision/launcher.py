@@ -23,12 +23,6 @@ def _force_pyqt5_qt_plugin_path():
 
 _force_pyqt5_qt_plugin_path()
 
-# Scale only this Qt process; subprocesses keep the scale factor supplied by
-# the caller (if any), so calibration and match windows do not inherit this UI
-# enlargement accidentally.
-_QT_SCALE_FACTOR_FROM_PARENT = os.environ.get("QT_SCALE_FACTOR")
-os.environ["QT_SCALE_FACTOR"] = "1.7"
-
 from serial.tools import list_ports
 
 from PyQt5.QtCore import QProcess, QProcessEnvironment, QSize, Qt, QTimer
@@ -477,18 +471,16 @@ class MatchLauncher(QMainWindow):
         self._append_log("比赛启动台已就绪")
 
     def _size_for_available_screen(self):
+        # Avoid the previous layout's minimum size blocking a switch to compact mode.
+        self.setMinimumSize(480, 320)
         screen = QApplication.primaryScreen()
         available = screen.availableGeometry() if screen is not None else None
-        if available is None or available.width() <= 0 or available.height() <= 0:
-            self.setMinimumSize(900, 600)
+        if not available or not available.isValid():
             self.resize(1440, 900)
             return
 
-        minimum_width = min(1024, max(1, available.width()))
-        minimum_height = min(600, max(1, available.height()))
-        width = min(1540, max(minimum_width, int(available.width() * 0.92)))
-        height = min(980, max(minimum_height, int(available.height() * 0.90)))
-        self.setMinimumSize(minimum_width, minimum_height)
+        width = min(1540, int(available.width() * 0.94))
+        height = min(980, int(available.height() * 0.90))
         self.resize(width, height)
         self.move(available.center().x() - width // 2, available.center().y() - height // 2)
 
@@ -502,7 +494,7 @@ class MatchLauncher(QMainWindow):
 
         header = QFrame()
         header.setObjectName("header")
-        header.setFixedHeight(104)
+        self.header = header
         header_layout = QHBoxLayout(header)
         header_layout.setContentsMargins(30, 16, 30, 16)
 
@@ -542,7 +534,6 @@ class MatchLauncher(QMainWindow):
         self.settings_scroll = QScrollArea()
         self.settings_scroll.setWidgetResizable(True)
         self.settings_scroll.setMinimumWidth(0)
-        self.settings_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.settings_scroll.setFrameShape(QFrame.NoFrame)
         settings_widget = QWidget()
         settings_widget.setObjectName("settingsContent")
@@ -816,7 +807,12 @@ class MatchLauncher(QMainWindow):
         self.settings_nav_group = QButtonGroup(self)
         self.settings_nav_group.setExclusive(True)
         self.settings_nav_buttons = []
-        for index, title in enumerate(("比赛参数", "设备与通信", "标定与测试")):
+        titles = ("比赛参数", "设备与通信", "标定与测试")
+        self.page_selector = QComboBox()
+        self.page_selector.addItems(titles)
+        self.page_selector.currentIndexChanged.connect(self._select_settings_page)
+        settings_layout.insertWidget(0, self.page_selector)
+        for index, title in enumerate(titles):
             button = QPushButton(f"{index + 1:02d}    {title}")
             button.setObjectName("settingsNavItem")
             button.setCheckable(True)
@@ -838,7 +834,10 @@ class MatchLauncher(QMainWindow):
         settings_shell_layout.addWidget(self.settings_scroll, 1)
 
         operations = QWidget()
-        self.operations = operations
+        self.operations = QScrollArea()
+        self.operations.setFrameShape(QFrame.NoFrame)
+        self.operations.setWidgetResizable(True)
+        self.operations.setWidget(operations)
         operations.setMinimumWidth(0)
         operations_layout = QVBoxLayout(operations)
         operations_layout.setContentsMargins(2, 2, 2, 2)
@@ -851,6 +850,7 @@ class MatchLauncher(QMainWindow):
         actions_layout.setSpacing(12)
         action_title = QLabel("比赛控制")
         action_title.setObjectName("sectionTitle")
+        self.action_title = action_title
         actions_layout.addWidget(action_title)
 
         self.save_button = QPushButton("保存比赛配置")
@@ -870,14 +870,15 @@ class MatchLauncher(QMainWindow):
         self.stop_button.setIcon(self.style().standardIcon(QStyle.SP_MediaStop))
         self.stop_button.setIconSize(QSize(24, 24))
         self.stop_button.setEnabled(False)
-        actions_layout.addWidget(self.save_button)
-        actions_layout.addWidget(self.calibrate_button)
-        actions_layout.addWidget(self.start_button)
-        actions_layout.addWidget(self.stop_button)
+        self.action_grid = QGridLayout()
+        self.action_grid.setSpacing(12)
+        actions_layout.addLayout(self.action_grid)
+        self._action_columns = None
         operations_layout.addWidget(actions_section)
 
         log_title = QLabel("实时输出")
         log_title.setObjectName("sectionTitle")
+        self.log_title = log_title
         operations_layout.addWidget(log_title)
         self.log_output = QPlainTextEdit()
         self.log_output.setReadOnly(True)
@@ -891,7 +892,7 @@ class MatchLauncher(QMainWindow):
         self.workspace_splitter.setChildrenCollapsible(False)
         self.workspace_splitter.setHandleWidth(7)
         self.workspace_splitter.addWidget(self.settings_shell)
-        self.workspace_splitter.addWidget(operations)
+        self.workspace_splitter.addWidget(self.operations)
         self.workspace_splitter.setStretchFactor(0, 6)
         self.workspace_splitter.setStretchFactor(1, 4)
         self.workspace_splitter.setSizes([680, 450])
@@ -903,7 +904,7 @@ class MatchLauncher(QMainWindow):
         self._workspace_mode = None
         self.workspace_stack.addWidget(self.wide_workspace)
         self.workspace_stack.addWidget(self.compact_workspace)
-        self._set_workspace_mode(self.width() < 1440)
+        self._adapt_workspace()
 
     @staticmethod
     def _make_section(title):
@@ -924,6 +925,23 @@ class MatchLauncher(QMainWindow):
         form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
         layout.addLayout(form)
         return section, form
+
+    def _adapt_workspace(self):
+        compact = self.width() < 1440
+        narrow = self.width() < 960 or self.height() < 520
+        self.action_title.setVisible(self.height() >= 560)
+        self.log_title.setVisible(self.height() >= 560)
+        short = self.height() < 800
+        self.header.setVisible(not short and not narrow)
+        self.settings_nav.setVisible(not narrow)
+        self.page_selector.setVisible(narrow)
+        columns = 2 if compact and self.width() >= 640 and self.height() < 900 else 1
+        if columns != self._action_columns:
+            buttons = (self.save_button, self.calibrate_button, self.start_button, self.stop_button)
+            for index, button in enumerate(buttons):
+                self.action_grid.addWidget(button, index // columns, index % columns)
+            self._action_columns = columns
+        self._set_workspace_mode(compact)
 
     def _set_workspace_mode(self, compact):
         mode = "compact" if compact else "wide"
@@ -952,7 +970,7 @@ class MatchLauncher(QMainWindow):
         if self._workspace_mode != "wide" or self.workspace_splitter.width() <= 0:
             return
         total_width = self.workspace_splitter.width()
-        settings_width = int(total_width * 0.62)
+        settings_width = int(total_width * 0.66)
         self.workspace_splitter.setSizes([settings_width, total_width - settings_width])
 
     def resizeEvent(self, event):
@@ -967,7 +985,7 @@ class MatchLauncher(QMainWindow):
                 "workspace_splitter",
             )
         ):
-            self._set_workspace_mode(self.width() < 1440)
+            self._adapt_workspace()
 
     def _add_settings_page(self, section):
         page = QWidget()
@@ -982,6 +1000,8 @@ class MatchLauncher(QMainWindow):
         if 0 <= index < self.settings_pages.count():
             self.settings_pages.setCurrentIndex(index)
             self.settings_nav_buttons[index].setChecked(True)
+            self.page_selector.setCurrentIndex(index)
+            self.settings_scroll.verticalScrollBar().setValue(0)
 
     def _connect_signals(self):
         self.save_button.clicked.connect(lambda: self._save_configuration(show_message=True))
@@ -1792,10 +1812,6 @@ class MatchLauncher(QMainWindow):
         self.process.setProcessChannelMode(QProcess.MergedChannels)
         environment = QProcessEnvironment.systemEnvironment()
         environment.insert("PYTHONUNBUFFERED", "1")
-        if _QT_SCALE_FACTOR_FROM_PARENT is None:
-            environment.remove("QT_SCALE_FACTOR")
-        else:
-            environment.insert("QT_SCALE_FACTOR", _QT_SCALE_FACTOR_FROM_PARENT)
         if kind == "calibration" and not is_pnp_solver:
             preset_name = str(self.calibration_preset.currentData() or "").strip()
             if preset_name:
@@ -2019,6 +2035,8 @@ def main():
     parser.add_argument("--windowed", action="store_true", help="使用普通窗口而不是最大化")
     arguments = parser.parse_args()
 
+    QApplication.setAttribute(Qt.AA_EnableHighDpiScaling)
+    QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps)
     app = QApplication(sys.argv[:1])
     app.setApplicationName("Match Control Center")
     window = MatchLauncher()
