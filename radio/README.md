@@ -289,6 +289,8 @@ flowchart LR
 | `run_generated_link_test.sh` | 生成载荷跑链路测试 |
 | `reset_e310_rx.sh` | 复位 E310 接收端 |
 
+五个 `run_*.sh` 实验脚本集中在 [experiments/radio](../experiments/radio/)，原路径为兼容链接。发射控制、设备配置和安全检查仍在 `apps/lab_tx/` 及 `apps/common/`。
+
 `run_four_sdr_live_test.sh` 与 `run_demod_ab_test.sh` 会刻意忽略环境变量覆盖，保证测试用的增益与采集参数就是提交在配置里的那份，结果可比。
 
 ## 7 配置模型
