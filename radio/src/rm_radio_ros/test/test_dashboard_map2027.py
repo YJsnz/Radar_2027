@@ -69,6 +69,24 @@ vm.runInContext(`
     updateRadarMapAssetStatus(radarLatest.radar.data.vision);
     assert.ok(nodes.radarMapAssetStatus.textContent.includes(invalid ? '不匹配' : '尚无配套'));
   }
+  // Startup before referee detection: the selector still shows the radio default.
+  nodes.radioSide = {value:'red'};
+  state.latest.intelligent_mode = true;
+  const blue = presets.find(p => p.side === 'B').map_binding;
+  const fusion = radarLatest.radar.data;
+  Object.assign(fusion, {side:'blue', side_source:'vision', auto_sync_side:true,
+    vision:{map_binding:blue, test_only:true, filter_type:'hybrid_gated_kalman'}});
+  drawRadarMap();
+  updateRadarMapAssetStatus(fusion.vision);
+  assert.equal(radarMapOwnSide, 'blue');
+  assert.ok(nodes.radarMapAssetStatus.textContent.includes('测试专用'));
+  assert.ok(radarHitTargets.some(t => t.name === 'B1' && t.layer === 'final'));
+  assert.equal(resolveRadarOwnSide({...fusion, detected_side:'red'}), 'red');
+  assert.equal(resolveRadarOwnSide({...fusion, auto_sync_side:false}), 'red');
+  state.latest.intelligent_mode = false;
+  drawRadarMap();
+  assert.equal(radarMapOwnSide, 'red');
+  assert.equal(radarHitTargets.some(t => t.name === 'B1'), false);
   fetchedProfile = {...profile, coordinate_system:'wrong-domain'};
   await loadRadarMapProfile();
   assert.ok(radarMapProfileError.includes('加载失败'));

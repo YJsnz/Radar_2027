@@ -1108,24 +1108,20 @@ function radarRobotOrderForSide(side) {
 }
 
 function resolveRadarOwnSide(fusion = {}, serial = {}) {
-  // The selector reflects the configured side in manual mode and the
-  // effective side in intelligent mode. Prefer it over cached referee
-  // observations, which may survive a disconnected serial port.
+  // Before referee detection the intelligent selector can still show the
+  // radio default while fusion already uses the vision launcher's side.
+  const refereeSide = fusion.detected_side || serial.detected_radio_side;
+  if (state.latest?.intelligent_mode !== false && fusion.auto_sync_side !== false &&
+      !refereeSide && fusion.side_source === "vision" && fusion.side) {
+    return normalizeRadarSide(fusion.side);
+  }
+
   const displayedSide = $("radioSide")?.value ||
     get(state.latest, ["configured", "radio_side"], "") ||
     get(state.latest, ["effective", "radio_side"], "");
   if (displayedSide) return normalizeRadarSide(displayedSide);
 
-  const refereeSide = fusion.detected_side || serial.detected_radio_side;
-  if (refereeSide) return normalizeRadarSide(refereeSide);
-
-  // When the referee serial has no observed robot yet, its effective side is
-  // only the configured fallback. The fusion side can already be confirmed by
-  // the vision launcher's configured side and must drive the map orientation.
-  const visionSide = fusion.side_source === "vision" ? fusion.side : "";
-  return normalizeRadarSide(
-    visionSide || serial.effective_radio_side || fusion.side
-  );
+  return normalizeRadarSide(refereeSide || serial.effective_radio_side || fusion.side);
 }
 
 function updateRadarMapOrientation(side) {
