@@ -1791,7 +1791,7 @@ class MatchLauncher(QMainWindow):
                 QMessageBox.warning(self, "无法求解 PnP", f"内参采集目录缺少 session.json：\n{intrinsics_session}")
                 return
             process_args = [
-                "-u", "-m", "tool.pnp_terrain_projection.solve_2027_landmarks",
+                "-u", "-m", "tool.pnp.solve_2027_landmarks",
                 "--pairs", str(pairs_path),
                 "--intrinsics-session", str(intrinsics_session),
                 "--output", output_path,

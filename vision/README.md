@@ -324,7 +324,7 @@ python3 -m pytest tests -v
 
 ```bash
 python3 camera_availability.py     # 检查相机能否出图
-../tool/map_asset_processing/start.sh mask --help  # 2027 双层掩码工具
+../tool/map_processing/assets/start.sh mask --help  # 2027 双层掩码工具
 python3 frame_rate.py              # 帧率统计
 ```
 

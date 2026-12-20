@@ -34,7 +34,7 @@ class PnPTerrainRuntime:
             reasons = ", ".join(self.pose.get("test_only_reasons", [])) or "未审核位姿"
             raise PnPRuntimeError(f"拒绝在比赛相机模式加载测试位姿：{reasons}")
         assets = self.pose.get("assets", {})
-        from tool.radar_mesh.simplify_2027_radar_mesh import digest
+        from tool.map_processing.mesh.simplify_2027_radar_mesh import digest
 
         for path_value, expected_hash, label in (
             (expected_pairs_path, assets.get("pairs_sha256"), "地标配对 JSON"),
@@ -70,14 +70,14 @@ class PnPTerrainRuntime:
                                                    for value in (self.K, self.D, self.R, self.t))):
             raise PnPRuntimeError("PnP 位姿中的 K/D/R/t 尺寸或数值无效")
 
-        from tool.pnp_terrain_projection.pnp_terrain_projector import (
+        from tool.pnp.pnp_terrain_projector import (
             DEFAULT_CAD_DIR,
             DEFAULT_MODEL,
             DEFAULT_MODEL_MANIFEST,
             DEFAULT_TERRAIN_DIR,
             PnPTerrainProjector,
         )
-        from tool.radar_mesh.simplify_2027_radar_mesh import digest
+        from tool.map_processing.mesh.simplify_2027_radar_mesh import digest
 
         asset_hashes = self.pose.get("assets", {})
         if asset_hashes.get("model_sha256") != digest(DEFAULT_MODEL):
