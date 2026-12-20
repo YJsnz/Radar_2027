@@ -16,6 +16,12 @@
 | PnP 地形求交 | [`pnp_terrain_projection/`](pnp_terrain_projection/README.md) | 合成验证与射线求交 API |
 | 地图检查报告 | [`map_check/`](map_check/README.md) | 离线地图/标定审阅页 |
 
+## 实验文件管理
+
+- 一次性检查放在系统临时目录。需要反复验证的行为写入对应模块的测试目录。
+- 网格重建和投影对照使用独立的输出目录，按实验日期和用途命名。保留原始输入、独立测量、配套清单和报告引用的图片。比较文件内容和路径引用后再清理副本。
+- 当前网格基准读取 `tool/data/map2027/radar-lite-v1-verified/`，第三版过滤工具读取 `radar-lite-v2-delivery/`。PnP 运行时还需要完整的 `field.glb`。这些本机输入与 `tool/data/intrinsics/` 下的相机档案均不随 Git 分发。
+
 ## 2027 地图双层选点
 
 运行 `./tool/map_point_picker/start.sh`，依赖系统 Python 3 和 PyQt5。默认显示带地胶的 2027 V1.0.0 蓝方在下地图；可用 `--side R` 从红方在下开始，也可在窗口内切换。

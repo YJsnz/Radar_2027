@@ -1,6 +1,5 @@
 import platform
 
-from export import export_onnx
 from utils.general import (LOGGER, check_requirements, check_version,
                            colorstr)
 
@@ -59,5 +58,6 @@ def export_engine( file, half, workspace=4, verbose=False, prefix=colorstr('Tens
     return f, None
 
 
-export_engine('models/armor', half=True)
-export_engine('models/car', half=True)
+if __name__ == '__main__':
+    export_engine('models/armor', half=True)
+    export_engine('models/car', half=True)

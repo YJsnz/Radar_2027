@@ -1,4 +1,4 @@
-# 绘制掩码地图
+"""2026 手绘掩码兼容入口。2027 使用 tool/map_asset_processing/start.sh mask。"""
 import cv2
 import numpy as np
 
