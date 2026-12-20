@@ -181,3 +181,9 @@ def broadcast_rx_setters_for_side(side: str, gain: float = BROADCAST_RX_GAIN_DEF
     setters = dict(BROADCAST_RX_SETTERS[clean_side])
     setters['Gain'] = normalize_broadcast_rx_gain(gain)
     return setters
+
+
+def opponent_broadcast_rx_setters_for_side(side: str, gain: float = BROADCAST_RX_GAIN_DEFAULT) -> dict:
+    clean_side = normalize_radio_side(side)
+    opponent_side = 'blue' if clean_side == 'red' else 'red'
+    return broadcast_rx_setters_for_side(opponent_side, gain)

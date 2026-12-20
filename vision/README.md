@@ -12,7 +12,7 @@
 - **盲区预测**：对方进入相机盲区后，按角色预设的吊射点/兑矿点等关键位置继续预报，预测时长随信道占用动态调整。
 - **门控卡尔曼滤波**：可选的混合滤波器，对原始观测和预测残差分别设跳变门限，异常观测不会污染轨迹。
 - **Qt 比赛启动台**：相机检测、参数配置、标定、录像目录选择与一键启动集成在一个窗口，赛前不用碰命令行。
-- **双路同步录像**：相机画面与标定地图同时编码，优先写外接硬盘，与无线电侧共用 `match_run_id` 归档。
+- **三路同步录像**：处理后画面、去畸变/识别叠加前的相机输入和标定地图同步编码，优先写外接硬盘，与无线电侧共用 `match_run_id` 归档。
 
 ## 1 功能介绍
 
@@ -43,7 +43,7 @@ flowchart LR
   HOLD --> BLIND["盲区预测"]
   BLIND --> TX["referee_transport<br/>radio_ros / legacy_serial"]
 
-  CAM --> REC["双路录像<br/>画面 + 地图"]
+  CAM --> REC["三路录像<br/>原始输入 + 处理画面 + 地图"]
   PRJ --> REC
 ```
 
@@ -203,7 +203,7 @@ python3 config_editor.py       # 单独改配置
 | 相机类型 | 迈德威视 MV-SUA133GC-T / 海康工业相机 / USB 相机 / 测试视频或图片 |
 | 相机序列号 | 仅海康模式使用；迈德威视模式取 SDK 枚举的第一台相机 |
 | 曝光 / 增益 | 迈德威视可设曝光时间；旧 dB 增益控件仅用于海康模式 |
-| 录制视觉画面 + 标定地图 | 启动比赛后自动录制 |
+| 录制视觉画面 + 地图 + 原始输入 | 对应 `recording.enabled`，启动比赛后自动录制；同时保存 `camera_raw.*` 原始输入视频 |
 | 录像目录 | 优先扫描已挂载可写的外接硬盘，未检测到则用项目内 `save_img/`。可手动「选择录像存储目录」 |
 | 通信方式 | 无线电 ROS2（比赛默认）/ 传统串口 |
 
@@ -271,7 +271,7 @@ python3 config_editor.py       # 单独改配置
 | `global` | 己方阵营、相机模式、多车识别开关、地图尺寸、测试模式视频路径 |
 | `algorithm` | 链路选择（`legacy` / `hkust_tracker`）、轨迹器阈值、ROI 尺寸、身份判定、丢失预测 |
 | `calibration` | 每层点数、保存后是否自动进比赛 |
-| `recording` | 帧率、编码器、分辨率上限、队列深度、外接盘优先策略与目录 |
+| `recording` | 录制总开关、帧率、编码器、分辨率上限、队列深度、外接盘优先策略与目录 |
 | `projection` | 投影点来源（`car_bottom` / `armor_bottom`）与比例系数 |
 | `inference` | 两个模型的输入尺寸、装甲板置信度阈值 |
 | `armor_selection` | 车框内多个装甲板的取舍（`center` / `confidence`） |
@@ -299,7 +299,11 @@ python3 config_editor.py       # 单独改配置
 
 ## 10 录像存储
 
-双路编码：相机画面按比例压到 `camera_max_width: 2560`，地图压到 `map_max_width: 1920`，都走 `h264_nvenc` 硬件编码，不可用时依次回退 `libx264` / `mp4v` / `MJPG`。
+多路编码：处理后相机画面按比例压到 `camera_max_width: 2560`，地图压到 `map_max_width: 1920`；原始输入由 `raw_camera_max_width` 控制，默认保留相机输入尺寸。三路使用同一编码器，优先 `h264_nvenc`，不可用时依次回退 `libx264` / `mp4v` / `MJPG`。
+
+开启 `recording.enabled` 后，还会按 `raw_camera_enabled` 保存单独的 `camera_raw.*`（默认 H.264 时为 `camera_raw.mp4`，MJPG 回退时为 `.avi`）。它取相机输入帧，在去畸变和识别叠加之前采集；`raw_camera_max_width: 0` 保留输入分辨率，正数则等比缩小。它和处理后相机/地图视频使用同一帧率与时间采样，编码仍是视频编码，不是无损传感器数据或 ROS bag；需要无损原始图像及 `CameraInfo` 时仍需 rosbag 采集链路。
+
+所有视觉录像开关与编码、队列、存储配置集中在 `recording` 段；`enabled: false` 时不创建视觉录像。启动台的“录制视觉画面 + 标定地图”开关读写 `recording.enabled`。旧配置若只有 `global.save_img`，运行与启动台仍会兼容读取并保存旧字段。
 
 `queue_size: 4` 是约 0.2 秒的短缓冲，用来吸收编码抖动 — 只有队列满了才算真正的录像丢帧。主循环偶发停顿时允许在 `max_catchup_seconds: 1.0` 内补齐时间轴，避免成片时长被压缩。
 
@@ -340,7 +344,7 @@ shark-radar-vision/
 ├── referee_transport.py        # radio_ros / legacy_serial 双通道
 ├── vision_telemetry.py         # 目标遥测组装
 ├── runtime_status.py           # 运行时状态上报
-├── video_recorder.py           # 异步双路录像
+├── video_recorder.py           # 异步多路录像
 ├── recording_storage.py        # 外接盘优先的录像目录选择
 ├── information_ui.py           # 信息面板绘制
 ├── onnx2engine.py              # ONNX → TensorRT 引擎

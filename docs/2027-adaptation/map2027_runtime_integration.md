@@ -39,7 +39,7 @@
 
 视觉遥测原 schema `shark.radar.telemetry.v1` 保持兼容，只增加 `vision.map_binding`。字段包括档案 ID／SHA-256、阵营、参考坐标系，以及竖图、横图、mask 和候选点的 SHA-256。融合层保留元数据和既有坐标；Dashboard 对阵营、坐标系及相关素材校验值逐项比对。未携带或不匹配时隐藏视觉图层和来源为视觉的最终点，并显示提示；无线电有效来源仍可显示。这是显示保护，不新增裁判或 RF 参数。
 
-视觉录像 `recording_manifest.json` 增加 `map_binding`、`calibration_sha256` 和 `map_asset_snapshot`。会话目录内 `map_assets/` 复制当时的共享包、实际矩阵和 NPZ，复制后再次校验；以后重新标定不会覆盖录像的几何依据。
+视觉录像 `recording_manifest.json` 记录 `calibration_strategy`、`map_binding` 和 `map_asset_snapshot`。双层掩码方案归档共享包、实际矩阵和 NPZ，并写入 `calibration_sha256`；三维 PnP 方案归档共享包和当前阵营 PnP 位姿，并写入 `pnp_pose_sha256`，不依赖双层矩阵。以后重新标定不会覆盖录像使用的几何依据。
 
 无线电比赛记录原始 telemetry JSON，清单另存 `vision_map_binding` 和本次见到的 `map_bindings_seen`。同一会话换过阵营／档案时保留各版本记录，便于审阅。旧日志没有这些字段时仍可读取，但不能认定它使用了新地图；完整离线回放自动选择归档素材、真实录像闭环仍待后续验收。
 

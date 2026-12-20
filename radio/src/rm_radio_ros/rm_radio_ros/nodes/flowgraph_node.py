@@ -78,6 +78,7 @@ class FlowgraphNode(Node):
             default_sample_rate = 0.0
         self.declare_parameter('sample_rate', default_sample_rate)
         self.declare_parameter('radio_side', 'red')
+        self.declare_parameter('receive_role', 'standard')
         self.declare_parameter('rx_profile', 'broadcast')
         self.declare_parameter('frontend_profile', 'auto')
         self.declare_parameter('demod_mode', 'auto')
@@ -1020,6 +1021,7 @@ class FlowgraphNode(Node):
         return True
 
     def _status_payload(self) -> str:
+        receive_role = str(self.get_parameter('receive_role').value).strip() or 'standard'
         payload = {
             'node': self.get_name(),
             'flowgraph_name': str(self.get_parameter('flowgraph_name').value),
@@ -1029,6 +1031,12 @@ class FlowgraphNode(Node):
             'dry_run': bool(self.get_parameter('dry_run').value),
             'rx_only': bool(self.get_parameter('rx_only').value),
             'radio_side': str(self.get_parameter('radio_side').value),
+            'receive_role': receive_role,
+            'stream_semantics': (
+                'opponent_broadcast_opponent_relative_fields'
+                if receive_role == 'opponent_broadcast'
+                else 'standard'
+            ),
             'rx_profile': str(self.get_parameter('rx_profile').value),
             'rx_uri': str(self.get_parameter('rx_uri').value),
             'frontend_profile': (
@@ -1142,6 +1150,14 @@ class FlowgraphNode(Node):
             out.data = json.dumps(frame.to_dict(), ensure_ascii=False)
             self.frames_pub.publish(out)
         bridge_outputs = self.referee_bridge.process_frames(frames)
+        if str(self.get_parameter('receive_role').value).strip() == 'opponent_broadcast':
+            for output in bridge_outputs:
+                original_type = str(output.get('type') or 'RefereeFrame')
+                output['type'] = f'OpponentBroadcast{original_type}'
+                output['source_role'] = 'rx3_opponent_broadcast'
+                output['reported_side'] = 'broadcast_transmitter_opponent'
+                output['payload_semantics'] = 'preserved_as_decoded_from_opponent_broadcast'
+                output['isolated_from_radar_fusion'] = True
         self.decode_stats['frames'] += len(frames)
         self.decode_stats['bridge_outputs'] += len(bridge_outputs)
         for output in bridge_outputs:

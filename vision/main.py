@@ -24,7 +24,7 @@ from pathlib import Path
 import serial
 from camera_availability import wait_for_initial_camera_frame
 from camera_calibration import validate_camera_calibration, validate_map_calibration
-from map_assets import apply_map_runtime, map_binding, file_sha256, snapshot_map_assets
+from map_assets import simulation_pose_path, apply_map_runtime, map_binding, file_sha256, snapshot_map_assets
 from camera_intrinsics import CameraIntrinsicsError, load_runtime_intrinsics
 from information_ui import draw_information_ui
 import cv2
@@ -59,6 +59,7 @@ from RM_serial_py.ser_api import build_send_packet, receive_packet, Radar_decisi
 from runtime_status import initialize_runtime_status, update_runtime_status
 from referee_transport import RefereeTransport, normalize_transport_mode
 from recording_storage import prepare_match_recording_directory
+from gated_kalman import HybridGatedKalmanFilter
 from vision_telemetry import build_vision_telemetry, classify_legacy_target_names
 from video_recorder import AsyncMatchVideoRecorder
 from vehicle_color import VehicleColorMemory, analyze_armor_light_color
@@ -97,16 +98,51 @@ with open("config.yaml", "r", encoding="utf-8") as f:  # 指定 UTF-8 编码
     config = yaml.safe_load(f)
 config = apply_map_runtime(config)
 calibration_strategy = config.get('calibration', {}).get('strategy', 'two_layer_mask')
-if calibration_strategy != 'two_layer_mask':
+if calibration_strategy not in ('two_layer_mask', 'pnp_3d'):
     raise SystemExit(
-        f"当前标定策略 {calibration_strategy!r} 尚未接入比赛投影；"
-        "请在启动台切回“双层掩码”后再启动比赛。"
+        f"未知标定策略 {calibration_strategy!r}；"
+        "请在启动台选择“双层掩码”或“三维 PnP”。"
     )
 test_config = config.get('global', {}).get('test', {})
 use_test_image = isinstance(test_config, dict) and bool(test_config.get('use_test_image', False))
+_simulation_pose = simulation_pose_path(calibration_strategy, test_config)
+test_pnp = _simulation_pose is not None
 camera_mode = 'test' if use_test_image else config['global']['camera_mode']
+if test_pnp and camera_mode != 'test':
+    raise SystemExit('启用 test_pnp 模拟参数时，必须同时启用 global.test.use_test_image')
+
+_pnp_pose_document = None
+_pnp_pose_path = None
+if calibration_strategy == 'pnp_3d':
+    _project_root = Path(__file__).resolve().parents[1]
+    _pnp_config = config.get('calibration', {}).get('pnp', {})
+    _pose_side = config.get('global', {}).get('state', 'B')
+    if test_pnp:
+        _pnp_pose_text = _simulation_pose
+    else:
+        _pnp_pose_text = str(_pnp_config.get(
+            'pose_path', 'tool/data/map2027/pnp-pose-{side}.json')).format(
+                side=_pose_side)
+    _pnp_pose_path = Path(_pnp_pose_text).expanduser()
+    if not _pnp_pose_path.is_absolute():
+        _pnp_pose_path = (_project_root / _pnp_pose_path).resolve()
+    try:
+        _pnp_pose_document = json.loads(_pnp_pose_path.read_text(encoding='utf-8'))
+    except (OSError, json.JSONDecodeError) as error:
+        raise SystemExit(f"PnP 位姿文件不可用 {_pnp_pose_path}: {error}") from error
+    if (_pnp_pose_document.get('schema') != 'ysu.radar.pnp_pose.v1'
+            or _pnp_pose_document.get('side') != config.get('global', {}).get('state', 'B')):
+        raise SystemExit('PnP 位姿格式或阵营与当前运行配置不匹配')
+    if _pnp_pose_document.get('test_only') and camera_mode != 'test':
+        reasons = '；'.join(_pnp_pose_document.get('test_only_reasons', [])) or '位姿未审核'
+        raise SystemExit(
+            f"拒绝将测试专用 PnP 位姿接入相机比赛模式：{reasons}。"
+            "请切换回测试图像/测试视频，或完成现场配对与独立验收。"
+        )
+test_only_pnp_pose = bool(_pnp_pose_document and _pnp_pose_document.get('test_only'))
 
 _runtime_status_error_reported = False
+pnp_runtime_projection = None
 
 
 def report_runtime_status(**values):
@@ -135,7 +171,7 @@ for handled_signal in (signal.SIGINT, signal.SIGTERM):
 
 referee_mode = normalize_transport_mode(config.get('referee', {}).get('transport', 'radio_ros'))
 telemetry_rate_hz = min(max(float(config.get('referee', {}).get('telemetry_rate_hz', 20.0)), 1.0), 30.0)
-serial_requested = referee_mode == 'legacy_serial'
+serial_requested = referee_mode == 'legacy_serial' and not test_only_pnp_pose
 referee_transport = None
 match_run_id = str(os.environ.get('SHARK_MATCH_RUN_ID', '') or '').strip()
 if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,87}', match_run_id):
@@ -162,12 +198,13 @@ main_program_start_time = time.time()
 
 state = config['global']['state']  # R:红方/B:蓝方
 active_map_binding = map_binding(config, state)
-try:
-    validate_map_calibration(config['paths']['calibration']['red' if state == 'R' else 'blue'], active_map_binding)
-except ValueError as error:
-    print(f'拒绝启动比赛定位：{error}')
-    report_runtime_status(phase='blocked', camera_ready=False, camera_error=str(error), recording=False)
-    sys.exit(2)
+if calibration_strategy == 'two_layer_mask':
+    try:
+        validate_map_calibration(config['paths']['calibration']['red' if state == 'R' else 'blue'], active_map_binding)
+    except ValueError as error:
+        print(f'拒绝启动比赛定位：{error}')
+        report_runtime_status(phase='blocked', camera_ready=False, camera_error=str(error), recording=False)
+        sys.exit(2)
 algorithm_mode = str(config.get('algorithm', {}).get('mode', 'legacy')).lower()
 if algorithm_mode not in ('hkust_tracker', 'legacy'):
     print(f"未知算法模式 {algorithm_mode}，已回退到 legacy（2131aef 视觉链路）")
@@ -193,7 +230,7 @@ if runtime_camera_intrinsics is not None and not runtime_camera_intrinsics.value
 if runtime_camera_intrinsics is not None and camera_mode != 'mindvision':
     raise ValueError('已启用的 MV-SUA133GC-T 内参只能用于 mindvision 相机输入')
 serial_error = None
-if referee_mode == 'legacy_serial':
+if referee_mode == 'legacy_serial' and not test_only_pnp_pose:
     try:
         ser1 = serial.Serial(
             config['serial']['port'],
@@ -208,21 +245,30 @@ if referee_mode == 'legacy_serial':
         config['global']['use_serial'] = False  # 自动禁用旧串口功能
 else:
     ser1 = None
-    print("裁判通信模式: radio_ros（本项目不会打开裁判串口）")
+    if test_only_pnp_pose:
+        print("测试专用 PnP 位姿：关闭裁判串口和发送命令，仅发布 Dashboard 展示遥测")
+    else:
+        print("裁判通信模式: radio_ros（本项目不会打开裁判串口）")
 report_runtime_status(
     serial_enabled=serial_requested,
     serial_open=ser1 is not None,
     serial_error=serial_error,
     referee_transport=referee_mode,
 )
-record_video = bool(config.get('global', {}).get('save_img', False))
+record_video = bool(
+    config.get('recording', {}).get(
+        'enabled', config.get('global', {}).get('save_img', False)
+    )
+)
 recording_config = config.get('recording', {})
+record_raw_camera = bool(record_video and recording_config.get('raw_camera_enabled', True))
 recording_fps = float(recording_config.get('fps', 20.0))
 recording_codec = str(recording_config.get('codec', 'h264_nvenc'))
 recording_max_catchup_seconds = float(recording_config.get('max_catchup_seconds', 1.0))
 recording_queue_size = int(recording_config.get('queue_size', 4))
 recording_map_max_width = int(recording_config.get('map_max_width', 1920))
 recording_camera_max_width = int(recording_config.get('camera_max_width', 2560))
+recording_raw_camera_max_width = int(recording_config.get('raw_camera_max_width', 0))
 recording_default_root = Path(recording_config.get('default_root', 'save_img'))
 if not recording_default_root.is_absolute():
     recording_default_root = Path(__file__).resolve().parent / recording_default_root
@@ -352,6 +398,7 @@ occlusion_hold_cfg = config.get('occlusion_hold', {})
 occlusion_hold_enabled = bool(occlusion_hold_cfg.get('enabled', True))
 occlusion_hold_max_time = float(occlusion_hold_cfg.get('max_hold_time', 0.0) or 0.0)
 occlusion_hold_cache = {}
+position_lock = threading.Lock()
 
 temporary_death_cfg = config.get('temporary_death_hold', {})
 temporary_death_enabled = bool(temporary_death_cfg.get('enabled', True))
@@ -471,6 +518,10 @@ def _same_car_box(car_box, cached_box):
 
 
 def project_image_point_to_map(point_x, point_y):
+    if calibration_strategy == 'pnp_3d':
+        if pnp_runtime_projection is None:
+            return None
+        return pnp_runtime_projection.project(point_x, point_y)
     """Project an image anchor without converting out-of-map results to edge points."""
     if (not np.isfinite(point_x) or not np.isfinite(point_y)
             or point_x < 0 or point_x >= img_x
@@ -510,13 +561,16 @@ def convert_projected_map_point(xy):
 
 
 def add_position_measurement(name, x, y, car_box=None, temporary_dead=False):
-    update_occlusion_hold(name, x, y, car_box, temporary_dead)
-    if isinstance(filter, SlidingWindowFilter):
-        filter.add_data(name, x, y)
-    else:
-        filter.add_data(name, x, y)
-    if compare_filter is not None:
-        compare_filter.add_data(name, x, y)
+    with position_lock:
+        result = filter.add_data(name, x, y)
+        if compare_filter is not None:
+            compare_filter.add_data(name, x, y)
+        if isinstance(filter, HybridGatedKalmanFilter):
+            if result is None:
+                return False
+            x, y = result
+        update_occlusion_hold(name, x, y, car_box, temporary_dead)
+        return True
 
 
 def update_occlusion_hold(name, x, y, car_box=None, temporary_dead=False):
@@ -532,31 +586,32 @@ def update_occlusion_hold(name, x, y, car_box=None, temporary_dead=False):
 
 
 def refresh_temporary_death_hold(car_box, excluded_names=None):
-    if not occlusion_hold_enabled or not temporary_death_enabled:
-        return None
-    excluded_names = excluded_names or set()
-    best_name = None
-    best_dist2 = temporary_death_max_dist * temporary_death_max_dist
-    current = _car_box_signature(car_box)
-    for name, item in occlusion_hold_cache.items():
-        if name in excluded_names:
-            continue
-        cached_box = item.get('car_box')
-        if not _same_car_box(car_box, cached_box):
-            continue
-        dx = current['center'][0] - cached_box['center'][0]
-        dy = current['center'][1] - cached_box['center'][1]
-        dist2 = dx * dx + dy * dy
-        if dist2 <= best_dist2:
-            best_dist2 = dist2
-            best_name = name
-    if best_name is None:
-        return None
-    occlusion_hold_cache[best_name]['last_seen_time'] = time.time()
-    occlusion_hold_cache[best_name]['last_seen_frame'] = frame_index
-    occlusion_hold_cache[best_name]['temporary_dead'] = True
-    guess_list[best_name] = False
-    return best_name
+    with position_lock:
+        if not occlusion_hold_enabled or not temporary_death_enabled:
+            return None
+        excluded_names = excluded_names or set()
+        best_name = None
+        best_dist2 = temporary_death_max_dist * temporary_death_max_dist
+        current = _car_box_signature(car_box)
+        for name, item in occlusion_hold_cache.items():
+            if name in excluded_names:
+                continue
+            cached_box = item.get('car_box')
+            if not _same_car_box(car_box, cached_box):
+                continue
+            dx = current['center'][0] - cached_box['center'][0]
+            dy = current['center'][1] - cached_box['center'][1]
+            dist2 = dx * dx + dy * dy
+            if dist2 <= best_dist2:
+                best_dist2 = dist2
+                best_name = name
+        if best_name is None:
+            return None
+        occlusion_hold_cache[best_name]['last_seen_time'] = time.time()
+        occlusion_hold_cache[best_name]['last_seen_frame'] = frame_index
+        occlusion_hold_cache[best_name]['temporary_dead'] = True
+        guess_list[best_name] = False
+        return best_name
 
 
 def apply_occlusion_hold(filtered_data):
@@ -579,22 +634,26 @@ def apply_occlusion_hold(filtered_data):
     return merged
 
 # 文件路径配置
-if state == 'R':
+if calibration_strategy == 'two_layer_mask' and state == 'R':
     loaded_arrays = np.load(config['paths']['calibration']['red'])
     map_image = cv2.imread(config['paths']['map_images']['red'])
-else:
+elif calibration_strategy == 'two_layer_mask':
     loaded_arrays = np.load(config['paths']['calibration']['blue'])
     map_image = cv2.imread(config['paths']['map_images']['blue'])
+else:
+    loaded_arrays = (None, None)
+    map_image = cv2.imread(config['paths']['map_images']['red' if state == 'R' else 'blue'])
 
-mask_image = cv2.imread(config['paths']['map_images']['mask'])
+mask_image = (cv2.imread(config['paths']['map_images']['mask'])
+              if calibration_strategy == 'two_layer_mask' else None)
 map_backup = cv2.imread(config['paths']['map_images']['backup'])
 
 # 导入战场每个高度的不同仿射变化矩阵
-M_ground = loaded_arrays[0]  # 地面层、公路层
-M_height_r = loaded_arrays[1]  # 中央高地
+M_ground = loaded_arrays[0] if calibration_strategy == 'two_layer_mask' else None
+M_height_r = loaded_arrays[1] if calibration_strategy == 'two_layer_mask' else None
 
 # 确定地图画面像素，保证不会溢出
-height, width = mask_image.shape[:2]
+height, width = (mask_image if calibration_strategy == 'two_layer_mask' else map_image).shape[:2]
 height -= 1
 width -= 1
 
@@ -621,6 +680,7 @@ latest_vision_fps = 0.0
 latest_inference_ms = 0.0
 camera_frame_rate = RecentFrameRate(window_seconds=2.0)
 camera_frame_lock = threading.Lock()
+camera_raw_image = None
 
 
 def set_camera_error(message):
@@ -635,19 +695,20 @@ def set_camera_error(message):
     report_runtime_status(camera_ready=False, camera_error=normalized)
 
 
-def _publish_camera_frame_locked(image):
+def _publish_camera_frame_locked(image, raw_image=None):
     """Publish a frame while the camera frame lock is already held."""
-    global camera_image
+    global camera_image, camera_raw_image
     camera_image = image
+    camera_raw_image = image if raw_image is None else raw_image
     camera_frame_rate.mark()
 
 
-def publish_camera_frame(image):
+def publish_camera_frame(image, raw_image=None):
     """Publish one newly delivered frame and count it exactly once."""
     if image is None:
         return False
     with camera_frame_lock:
-        _publish_camera_frame_locked(image)
+        _publish_camera_frame_locked(image, raw_image)
     set_camera_error(None)
     return True
 
@@ -659,11 +720,32 @@ def snapshot_camera_frame():
         return None if image is None else image.copy()
 
 
+def snapshot_camera_frames(include_raw=False):
+    """Copy the processed and optional pre-processing input frames atomically."""
+    with camera_frame_lock:
+        image = camera_image
+        raw_image = camera_raw_image
+        if image is None:
+            return None, None
+        return (
+            image.copy(),
+            raw_image.copy() if include_raw and raw_image is not None else None,
+        )
+
+
+def snapshot_raw_camera_frame():
+    """Copy the latest camera input before undistortion and vision overlays."""
+    with camera_frame_lock:
+        image = camera_raw_image
+        return None if image is None else image.copy()
+
+
 def clear_camera_frame():
     """Drop a borrowed SDK view before its backing camera buffer is released."""
-    global camera_image
+    global camera_image, camera_raw_image
     with camera_frame_lock:
         camera_image = None
+        camera_raw_image = None
 
 # 双倍易伤触发策略配置
 _dv_cfg = config['double_vulnerability']
@@ -773,48 +855,6 @@ for robot, points in config['blind_zone']['points'].items():
     guess_table[robot] = [tuple(point) for point in points]
 
 
-class MotionKalman2D:
-    def __init__(self, process_noise=1e-5, measurement_noise=1e-1):
-        self.kf = cv2.KalmanFilter(4, 2)
-        self.kf.measurementMatrix = np.array([
-            [1, 0, 0, 0],
-            [0, 1, 0, 0]], dtype=np.float32)
-        self.kf.processNoiseCov = np.eye(4, dtype=np.float32) * float(process_noise)
-        self.kf.measurementNoiseCov = np.eye(2, dtype=np.float32) * float(measurement_noise)
-        self.kf.errorCovPost = np.eye(4, dtype=np.float32)
-        self.kf.statePost = np.array([[0], [0], [0], [0]], dtype=np.float32)
-        self.last_measurement = None
-        self.last_update_time = time.time()
-
-    def update(self, measurement):
-        current_time = time.time()
-        dt = max(current_time - self.last_update_time, 1e-3)
-        self.last_update_time = current_time
-
-        self.kf.transitionMatrix = np.array([
-            [1, 0, dt, 0],
-            [0, 1, 0, dt],
-            [0, 0, 1, 0],
-            [0, 0, 0, 1]], dtype=np.float32)
-
-        if self.last_measurement is not None:
-            dx = float(measurement[0]) - float(self.last_measurement[0])
-            dy = float(measurement[1]) - float(self.last_measurement[1])
-            self.kf.processNoiseCov[2, 2] = min(0.5, 0.1 + abs(dx) / 10)
-            self.kf.processNoiseCov[3, 3] = min(0.5, 0.1 + abs(dy) / 10)
-
-        self.kf.predict()
-        z = np.array([[np.float32(measurement[0])], [np.float32(measurement[1])]])
-        self.kf.correct(z)
-        self.last_measurement = (float(measurement[0]), float(measurement[1]))
-
-    def get_estimate(self):
-        if self.last_measurement is None:
-            return None
-        s = self.kf.statePost
-        return float(s[0, 0]), float(s[1, 0])
-
-
 # 添加滑动窗口滤波器
 class SlidingWindowFilter:
     def __init__(self, window_size=5, max_inactive_time=2.0, threshold=100000.0, update_guess=True):
@@ -866,103 +906,6 @@ class SlidingWindowFilter:
         return filtered
 
 
-class HybridGatedKalmanFilter:
-    def __init__(self,
-                 prefilter_window=3,
-                 prefilter_mode='median',
-                 max_inactive_time=2.0,
-                 raw_jump_threshold=120.0,
-                 pred_jump_threshold=100.0,
-                 process_noise=1e-5,
-                 measurement_noise=1e-1,
-                 update_guess=True):
-        self.prefilter_window = max(1, int(prefilter_window))
-        self.prefilter_mode = prefilter_mode
-        self.max_inactive_time = float(max_inactive_time)
-        self.raw_jump_threshold = float(raw_jump_threshold)
-        self.pred_jump_threshold = float(pred_jump_threshold)
-        self.update_guess = update_guess
-
-        self.raw_windows = {}
-        self.kf_filters = {}
-        self.last_update = {}
-        self.last_raw = {}
-        self.process_noise = float(process_noise)
-        self.measurement_noise = float(measurement_noise)
-
-    def _ensure_target(self, name):
-        if name not in self.raw_windows:
-            self.raw_windows[name] = deque(maxlen=self.prefilter_window)
-        if name not in self.kf_filters:
-            self.kf_filters[name] = MotionKalman2D(
-                process_noise=self.process_noise,
-                measurement_noise=self.measurement_noise
-            )
-
-    def _prefilter_point(self, points):
-        xs = [p[0] for p in points]
-        ys = [p[1] for p in points]
-        if self.prefilter_mode == 'mean':
-            return float(sum(xs) / len(xs)), float(sum(ys) / len(ys))
-        return float(np.median(xs)), float(np.median(ys))
-
-    def add_data(self, name, x, y):
-        now = time.time()
-        self._ensure_target(name)
-
-        # 原始观测门控：抑制明显跳点
-        if name in self.last_raw:
-            dx = x - self.last_raw[name][0]
-            dy = y - self.last_raw[name][1]
-            if dx * dx + dy * dy > self.raw_jump_threshold * self.raw_jump_threshold:
-                return
-
-        self.raw_windows[name].append((x, y))
-        self.last_raw[name] = (x, y)
-        fx, fy = self._prefilter_point(self.raw_windows[name])
-
-        # 卡尔曼预测门控：观测偏离预测过大则丢弃该观测
-        kf_obj = self.kf_filters[name]
-        if kf_obj.last_measurement is not None:
-            pred = kf_obj.get_estimate()
-            if pred is not None:
-                pdx = fx - pred[0]
-                pdy = fy - pred[1]
-                if pdx * pdx + pdy * pdy > self.pred_jump_threshold * self.pred_jump_threshold:
-                    return
-
-        kf_obj.update((fx, fy))
-        self.last_update[name] = now
-        if self.update_guess:
-            guess_list[name] = False
-
-    def get_all_data(self):
-        current_time = time.time()
-        filtered = {}
-        to_remove = []
-
-        for name in list(self.kf_filters.keys()):
-            if current_time - self.last_update.get(name, 0) > self.max_inactive_time:
-                to_remove.append(name)
-                if self.update_guess:
-                    guess_list[name] = True
-                continue
-
-            estimate = self.kf_filters[name].get_estimate()
-            if estimate is not None:
-                filtered[name] = estimate
-            if self.update_guess:
-                guess_list[name] = False
-
-        for name in to_remove:
-            self.raw_windows.pop(name, None)
-            self.kf_filters.pop(name, None)
-            self.last_update.pop(name, None)
-            self.last_raw.pop(name, None)
-
-        return filtered
-
-
 def create_filter_by_type(config, filter_type, update_guess=True):
     if filter_type == "hybrid":
         filter_type = "hybrid_gated_kalman"
@@ -983,7 +926,7 @@ def create_filter_by_type(config, filter_type, update_guess=True):
             pred_jump_threshold=float(hybrid_cfg.get('pred_jump_threshold', 100.0)),
             process_noise=float(hybrid_cfg.get('process_noise', 1e-5)),
             measurement_noise=float(hybrid_cfg.get('measurement_noise', 1e-1)),
-            update_guess=update_guess
+            guess_flags=guess_list if update_guess else None,
         )
     raise ValueError(f"Unsupported filter type: {filter_type}")
 
@@ -1175,7 +1118,7 @@ def mindvision_camera_get():
                     else:
                         active_camera_intrinsics_id = ''
                         frame = raw_frame
-                    _publish_camera_frame_locked(frame)
+                    _publish_camera_frame_locked(frame, raw_image=raw_frame)
 
                 try:
                     while not stop_requested:
@@ -1648,7 +1591,8 @@ def ser_send():
                         target_output.state == TargetState.BLIND_PREDICTION
                     )
             else:
-                all_filter_data = apply_occlusion_hold(filter.get_all_data())
+                with position_lock:
+                    all_filter_data = apply_occlusion_hold(filter.get_all_data())
                 valid_send_names, occlusion_names = get_referee_target_states()
 
                 def update_send_map_entry(robot_name, allow_guess=False):
@@ -1691,6 +1635,7 @@ def ser_send():
                     telemetry = build_vision_telemetry(
                         side=state,
                         send_map=send_map,
+                        test_only=test_only_pnp_pose,
                         valid_names=set(valid_send_names),
                         guess_list=guess_list,
                         occlusion_names=occlusion_names,
@@ -1703,7 +1648,7 @@ def ser_send():
                                      else config['filter']['type']),
                     )
                     referee_transport.publish_telemetry(telemetry)
-            else:
+            elif not test_only_pnp_pose:
                 ser_data = build_data_radar_all(send_map, state)
                 packet, seq = build_send_packet(ser_data, seq, [0x03, 0x05])
                 ser1.write(packet)
@@ -1969,11 +1914,17 @@ def handle_radio_referee_message(message_type, payload):
 
 if referee_mode == 'radio_ros':
     referee_transport = RefereeTransport.create(
-        referee_mode, state, on_referee_message=handle_radio_referee_message
+        referee_mode,
+        state,
+        on_referee_message=handle_radio_referee_message,
+        telemetry_only=test_only_pnp_pose,
     )
     try:
         referee_transport.start()
-        print('radio_ros 本地桥接已启动，等待 shark-radar-radio 状态心跳；裁判串口由无线电侧独占')
+        if test_only_pnp_pose:
+            print('测试专用 PnP：仅发布 Dashboard 展示遥测，不订阅裁判状态或发布命令')
+        else:
+            print('radio_ros 本地桥接已启动，等待 shark-radar-radio 状态心跳；裁判串口由无线电侧独占')
         report_runtime_status(radio_ros_connected=False, radio_ros_error=None)
     except Exception as error:
         print(f'radio_ros 裁判通信降级，视觉推理继续运行: {error}')
@@ -2068,7 +2019,7 @@ else:
     print("跳过视觉项目串口接收线程")
 
 # 两种模式都运行坐标/策略线程；radio_ros 只发布结构化遥测与语义请求。
-if referee_mode == 'radio_ros' or ser1 is not None:
+if (referee_mode == 'radio_ros' and referee_transport is not None) or ser1 is not None:
     thread_list = threading.Thread(target=ser_send, daemon=True)
     thread_list.start()
 else:
@@ -2124,6 +2075,9 @@ elif camera_mode == 'video':
     thread_camera = threading.Thread(target=run_camera_worker, args=(video_capture_get,), daemon=True)
     thread_camera.start()
 
+if camera_image is not None and camera_raw_image is None:
+    camera_raw_image = camera_image
+
 initial_camera_frame = wait_for_initial_camera_frame(
     get_frame=snapshot_camera_frame,
     get_error=lambda: camera_error,
@@ -2150,7 +2104,8 @@ if initial_camera_frame is None:
     )
     sys.exit(0)
 
-if camera_mode == 'mindvision' or active_map_binding:
+if (calibration_strategy == 'two_layer_mask'
+        and (camera_mode == 'mindvision' or active_map_binding)):
     calibration_path = config['paths']['calibration']['red' if state == 'R' else 'blue']
     try:
         validate_camera_calibration(
@@ -2174,9 +2129,52 @@ if camera_mode == 'mindvision' or active_map_binding:
 
 # 获取相机图像的画幅，限制点不超限
 img0 = initial_camera_frame
+initial_raw_camera_frame = (
+    snapshot_raw_camera_frame() if record_raw_camera else None
+)
+if record_raw_camera and initial_raw_camera_frame is None:
+    initial_raw_camera_frame = initial_camera_frame.copy()
 img_y = img0.shape[0]
 img_x = img0.shape[1]
 print(img0.shape)
+if calibration_strategy == 'pnp_3d':
+    try:
+        from pnp_runtime import PnPTerrainRuntime
+
+        pnp_runtime_projection = PnPTerrainRuntime(
+            _pnp_pose_path,
+            state,
+            (img_x, img_y),
+            allow_test_only=(camera_mode == 'test'),
+            expected_pairs_path=_pnp_config.get(
+                'pairs_path', 'tool/data/map2027/step-landmarks-v1.json'),
+            expected_intrinsics_session=_pnp_config.get(
+                'intrinsics_session', 'tool/data/intrinsics/20261119T092303Z-c2e877ea'),
+            pixel_domain=(
+                'undistorted'
+                if runtime_camera_intrinsics is not None
+                or (camera_mode == 'test' and _pnp_config.get('undistorted_pixels', False))
+                else 'raw_distorted'
+            ),
+        )
+        print(
+            f"PnP 地形投影已启用：side={state}，图像={img_x}×{img_y}，"
+            f"参数来源={'模拟测试' if test_pnp else '正式位姿文件'}，"
+            f"test_only={_pnp_pose_document.get('test_only')}；"
+            "完整场地网格已加载，使用每个像素射线的第一可见交点"
+        )
+    except (ValueError, OSError, RuntimeError) as error:
+        detail = f"PnP 地形投影初始化失败：{error}"
+        print(detail)
+        set_camera_error(detail)
+        report_runtime_status(
+            phase="blocked",
+            stopped_at=time.time(),
+            camera_ready=False,
+            camera_error=detail,
+            recording=False,
+        )
+        sys.exit(2)
 report_runtime_status(
     phase="running",
     camera_ready=True,
@@ -2202,7 +2200,13 @@ if record_video:
             selected_root=recording_selected_root,
             session_name=f"{match_run_id}_vision",
         )
-        recording_map_assets = snapshot_map_assets(config, state, recording_directory)
+        recording_map_assets = snapshot_map_assets(
+            config,
+            state,
+            recording_directory,
+            calibration_strategy=calibration_strategy,
+            pnp_pose_path=_pnp_pose_path,
+        )
         video_recorder = AsyncMatchVideoRecorder(
             recording_directory,
             fps=recording_fps,
@@ -2211,8 +2215,9 @@ if record_video:
             queue_size=recording_queue_size,
             map_max_width=recording_map_max_width,
             camera_max_width=recording_camera_max_width,
+            raw_camera_max_width=recording_raw_camera_max_width,
         )
-        video_recorder.prepare(map, img0)
+        video_recorder.prepare(map, img0, initial_raw_camera_frame)
         if recording_storage.is_external:
             print(
                 f"检测到外接硬盘 {recording_storage.mount_point} "
@@ -2235,13 +2240,29 @@ if record_video:
             f"比赛录像目录: {recording_directory}，目标={recording_fps:g} FPS，"
             f"编码器={recording_codec}，后台队列={recording_queue_size}"
         )
+        calibration_sha256 = None
+        pnp_pose_sha256 = None
+        if calibration_strategy == 'two_layer_mask':
+            calibration_sha256 = (
+                recording_map_assets['calibration_sha256']
+                if recording_map_assets
+                else file_sha256(config['paths']['calibration']['red' if state == 'R' else 'blue'])
+            )
+        elif calibration_strategy == 'pnp_3d':
+            pnp_pose_sha256 = (
+                recording_map_assets['pnp_pose_sha256']
+                if recording_map_assets
+                else file_sha256(_pnp_pose_path)
+            )
+        recording_status = video_recorder.snapshot()
         recording_manifest = {
             "schema": "shark.radar.vision_recording.v1",
             "match_run_id": match_run_id,
+            "calibration_strategy": calibration_strategy,
             "camera_intrinsics_id": active_camera_intrinsics_id or None,
             "map_binding": active_map_binding,
-            "calibration_sha256": (recording_map_assets['calibration_sha256'] if recording_map_assets else
-                                   file_sha256(config['paths']['calibration']['red' if state == 'R' else 'blue'])),
+            "calibration_sha256": calibration_sha256,
+            "pnp_pose_sha256": pnp_pose_sha256,
             "map_asset_snapshot": recording_map_assets,
             "component_session_id": recording_directory.name,
             "started_at": time.time(),
@@ -2255,6 +2276,12 @@ if record_video:
             ),
             "requested_codec": recording_codec,
             "requested_fps": recording_fps,
+            "raw_camera_enabled": record_raw_camera,
+            "raw_camera_max_width": recording_raw_camera_max_width,
+            "raw_camera_video": str(recording_status["raw_camera_path"])
+            if recording_status["raw_camera_path"]
+            else None,
+            "raw_camera_video_size": recording_status["raw_camera_size"],
         }
         manifest_path = recording_directory / "recording_manifest.json"
         temporary_manifest_path = recording_directory / ".recording_manifest.json.tmp"
@@ -2293,20 +2320,22 @@ def close_video_recorder():
             f"按 {recording_fps:g} FPS 采样 {status['submitted_frames']} 帧，"
             f"视频写入 {status['frames_written']} 帧，"
             f"编码队列拥塞丢弃 {status['dropped_frames']} 帧，"
-            f"平均双路写入 {status['average_write_ms']:.1f} ms/组"
+            f"平均多路写入 {status['average_write_ms']:.1f} ms/组"
         )
 
 
 atexit.register(close_video_recorder)
 
 
-def queue_recording_frame(map_frame, camera_frame):
-    """Submit one frame pair without performing codec or disk I/O here."""
+def queue_recording_frame(map_frame, camera_frame, raw_camera_frame=None):
+    """Submit synchronized map, processed camera and optional raw camera frames."""
     global recording_paths_announced, recording_error_announced, record_video
     if not record_video or video_recorder is None:
         return
 
-    accepted = video_recorder.submit(map_frame, camera_frame)
+    accepted = video_recorder.submit(
+        map_frame, camera_frame, raw_camera_frame=raw_camera_frame
+    )
     status = video_recorder.snapshot()
     if status["error"]:
         if not recording_error_announced:
@@ -2319,10 +2348,17 @@ def queue_recording_frame(map_frame, camera_frame):
         return
     if not recording_paths_announced and status["map_path"] and status["camera_path"]:
         print(f"地图录像: {status['map_path']}")
-        print(f"相机录像: {status['camera_path']}")
+        print(f"处理后相机录像: {status['camera_path']}")
+        if status["raw_camera_path"]:
+            print(f"未处理相机录像: {status['raw_camera_path']}")
         print(
             f"录像分辨率: 地图={status['map_size'][0]}x{status['map_size'][1]}，"
-            f"相机={status['camera_size'][0]}x{status['camera_size'][1]}"
+            f"处理后相机={status['camera_size'][0]}x{status['camera_size'][1]}"
+            + (
+                f"，未处理相机={status['raw_camera_size'][0]}x{status['raw_camera_size'][1]}"
+                if status["raw_camera_size"]
+                else ""
+            )
         )
         print(
             f"录像实际编码器: {status['selected_codec']} "
@@ -2334,13 +2370,26 @@ def queue_recording_frame(map_frame, camera_frame):
             recording_codec=status["selected_codec"],
             map_video=str(status["map_path"]),
             camera_video=str(status["camera_path"]),
+            raw_camera_video=(
+                str(status["raw_camera_path"]) if status["raw_camera_path"] else None
+            ),
             map_video_size=list(status["map_size"]),
             camera_video_size=list(status["camera_size"]),
+            raw_camera_video_size=(
+                list(status["raw_camera_size"]) if status["raw_camera_size"] else None
+            ),
         )
         recording_paths_announced = True
 
 
-def present_tracked_frame(map_frame, camera_frame, information_frame, started_at, diagnostics):
+def present_tracked_frame(
+    map_frame,
+    camera_frame,
+    information_frame,
+    started_at,
+    diagnostics,
+    raw_camera_frame=None,
+):
     """Present and record one frame from the track-centric pipeline."""
     global latest_vision_fps, latest_inference_ms, last_runtime_status_update
     global stop_requested
@@ -2390,7 +2439,7 @@ def present_tracked_frame(map_frame, camera_frame, information_frame, started_at
     cv2.imshow('map_main', cv2.resize(map_frame, tuple(config['ui']['map_display_size'])))
     cv2.imshow('img', cv2.resize(camera_frame, tuple(config['ui']['img_display_size'])))
 
-    queue_recording_frame(map_frame, camera_frame)
+    queue_recording_frame(map_frame, camera_frame, raw_camera_frame)
 
     key = cv2.waitKey(1) & 0xFF
     if key in (27, ord('q')):
@@ -2400,7 +2449,7 @@ def present_tracked_frame(map_frame, camera_frame, information_frame, started_at
 last_runtime_status_update = 0.0
 while not stop_requested:
     frame_index += 1
-    img0 = snapshot_camera_frame()
+    img0, raw_camera_frame = snapshot_camera_frames(include_raw=record_raw_camera)
     if img0 is None:
         time.sleep(0.001)
         continue
@@ -2447,7 +2496,12 @@ while not stop_requested:
                 3,
             )
         present_tracked_frame(
-            map, img0, information_ui_show, ts, tracked_result.diagnostics
+            map,
+            img0,
+            information_ui_show,
+            ts,
+            tracked_result.diagnostics,
+            raw_camera_frame,
         )
         continue
     # 第一层神经网络识别
@@ -2739,8 +2793,8 @@ while not stop_requested:
                 continue
             X_M, Y_M = projected_point
             cv2.circle(img0, (int(point_x), int(point_y)), 6, (0, 255, 255), -1)
-            measured_names.add(best_cls)
-            add_position_measurement(best_cls, X_M, Y_M, (left, top, car_w, car_h))
+            if add_position_measurement(best_cls, X_M, Y_M, (left, top, car_w, car_h)):
+                measured_names.add(best_cls)
 
     for roi_idx, car_box in enumerate(roi_pos):
         if roi_idx in confirmed_roi_indices:
@@ -2773,8 +2827,9 @@ while not stop_requested:
         ser_y = int(1500 - map_xy[1]) * 10 / 10
         return map_xy, (ser_x, ser_y)
 
-    all_filter_data = apply_occlusion_hold(filter.get_all_data())
-    hold_cache_names = set(occlusion_hold_cache) if occlusion_hold_enabled else set()
+    with position_lock:
+        all_filter_data = apply_occlusion_hold(filter.get_all_data())
+        hold_cache_names = set(occlusion_hold_cache) if occlusion_hold_enabled else set()
     valid_position_names, current_occlusion_names = classify_legacy_target_names(
         measured_names,
         hold_cache_names,
@@ -2874,7 +2929,7 @@ while not stop_requested:
     img_show = cv2.resize(img0, tuple(config['ui']['img_display_size']))
     cv2.imshow('img', img_show)
     # 提交完整处理画面；后台按 recording 最大宽度等比缩放，屏幕窗口尺寸不参与录像。
-    queue_recording_frame(map, img0)
+    queue_recording_frame(map, img0, raw_camera_frame)
     key = cv2.waitKey(1) & 0xFF
     if key in (27, ord('q')):
         stop_requested = True

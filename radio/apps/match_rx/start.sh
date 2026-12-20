@@ -20,13 +20,14 @@ for arg in "$@"; do
 Usage: apps/match_rx/start.sh [--dry-run] [--no-panel] [--panel-only] [--rx-only]
                               [--native-gui|--no-native-gui] [--no-browser]
 
-Starts the match RX application: dual SDR RX, referee serial bridge, and
-the match web panel. Configuration comes from apps/match_rx/config.yaml and may
+Starts the match RX application: dual SDR RX with an optional third receiver,
+referee serial bridge, and the match web panel. Configuration comes from apps/match_rx/config.yaml and may
 be overridden with environment variables.
 
 By default the launcher opens the Web spectrum/waterfall panel in a normal
 Chrome tab. RX1 uses the complete vendored RM2027 receiver, while RX2 keeps
-the legacy streaming decoder. --native-gui is an
+the legacy streaming decoder. Optional RX3 listens to the opposing information wave.
+--native-gui is an
 optional GNU Radio diagnostic mode, while --no-browser starts the web service
 without opening a browser.
 When no graphical desktop is reachable the launcher falls back to headless
@@ -38,6 +39,7 @@ EOF
 done
 
 RUN_RX="${RUN_RX:-true}"
+RUN_RX3="${RUN_RX3:-$RX3_ENABLED}"
 RUN_REFEREE="${RUN_REFEREE:-true}"
 RUN_PANEL="${RUN_PANEL:-true}"
 RUN_AUTO_PASSWORD="${RUN_AUTO_PASSWORD:-true}"
@@ -105,6 +107,7 @@ MATCH_RESIDUAL_PATTERNS=(
   "referee_serial.launch.py"
   "rm_gfsk_node"
   "rm_gfsk_interference_node"
+  "rm_gfsk_opponent_node"
   "rm_referee_serial_node"
   "rm_match_dashboard"
   "rm_match_recorder"
@@ -333,12 +336,28 @@ raise SystemExit(0 if math.isfinite(gain) and math.isfinite(limit) and -1.0 <= g
   exit 2
 fi
 
+if is_true "$RUN_RX3"; then
+  if ! [[ "$RX3_URI" =~ ^(ip:[A-Za-z0-9._:-]+|usb:[A-Za-z0-9._:-]+|rtlsdr:[A-Za-z0-9._-]+)$ ]]; then
+    echo "[match-rx] RX3 启用时必须配置有效的 ip:/usb:/rtlsdr: URI。" >&2
+    exit 2
+  fi
+  if [[ "$RX3_URI" == "$RX1_URI" || "$RX3_URI" == "$RX2_URI" ]]; then
+    echo "[match-rx] RX3 不能与 RX1 或 RX2 使用同一台 SDR。" >&2
+    exit 2
+  fi
+fi
+
 broadcast_freq=433200000
 rx1_setters="{\"cen_f\":$broadcast_freq,\"center_F\":$broadcast_freq,\"BW\":540000,\"LowPass\":$BROADCAST_RX_LOW_PASS_HZ,\"bw_re\":540000,\"sen_re\":0.7814,\"rx_tracking\":true,\"GainMode\":\"$BROADCAST_RX_GAIN_MODE\",\"Gain\":$BROADCAST_RX_GAIN}"
 if [[ "${RM_RADIO_SIDE,,}" == "blue" ]]; then
   broadcast_freq=433920000
   rx1_setters="{\"cen_f\":$broadcast_freq,\"center_F\":$broadcast_freq,\"BW\":540000,\"LowPass\":$BROADCAST_RX_LOW_PASS_HZ,\"bw_re\":540000,\"sen_re\":0.7814,\"rx_tracking\":true,\"GainMode\":\"$BROADCAST_RX_GAIN_MODE\",\"Gain\":$BROADCAST_RX_GAIN}"
 fi
+opponent_broadcast_freq=433920000
+if [[ "${RM_RADIO_SIDE,,}" == "blue" ]]; then
+  opponent_broadcast_freq=433200000
+fi
+rx3_setters="{\"cen_f\":$opponent_broadcast_freq,\"center_F\":$opponent_broadcast_freq,\"BW\":540000,\"LowPass\":$BROADCAST_RX_LOW_PASS_HZ,\"bw_re\":540000,\"sen_re\":0.7814,\"rx_tracking\":true,\"GainMode\":\"$BROADCAST_RX_GAIN_MODE\",\"Gain\":$BROADCAST_RX_GAIN}"
 
 if [[ "${RM_RADIO_SIDE,,}" == "red" ]]; then
   case "$INTERFERENCE_LEVEL" in
@@ -368,6 +387,10 @@ fi
 rx2_setters="{\"cen_f\":$int_freq,\"center_F\":$int_freq,\"BW\":$int_bw,\"LowPass\":$int_lp,\"bw_re\":$int_bw,\"sncy\":\"sncy_gr\",\"sen_re\":$int_sen,\"rx_tracking\":true,\"GainMode\":\"$INTERFERENCE_RX_GAIN_MODE\",\"Gain\":$INTERFERENCE_RX_GAIN}"
 
 start_rx_service() {
+  local -a rx3_launch_args=("rx3_enabled:=$RUN_RX3")
+  if is_true "$RUN_RX3"; then
+    rx3_launch_args+=("rx3_uri:=$RX3_URI")
+  fi
 if is_true "$RUN_RX"; then
   # GNU Radio fmcomms2 source 不设置 rf_port_select；按板卡接线预设 IIO RX。
   # 本机 Pluto 使用 A_BALANCED；原 E310 配置使用 B_BALANCED。
@@ -400,14 +423,29 @@ if is_true "$RUN_RX"; then
     else
       echo "[match-rx] RM_RADIO_RX_SKIP_PREINIT=true：跳过 RX2 预初始化。"
     fi
+    if is_true "$RUN_RX3"; then
+      echo "[match-rx] 准备 RX3 对方信息波: $RX3_URI，频点 ${opponent_broadcast_freq} Hz"
+      if [[ "${BROADCAST_DEMOD_MODE,,}" == "rm2027" ]]; then
+        echo "[match-rx] RX3 使用 RM2027 信息波初始化顺序；跳过项目 IIO 预写入。"
+      elif [[ "$RX3_URI" == rtlsdr:* ]]; then
+        echo "[match-rx] RX3 RTL-SDR 由 Soapy 源设置频率／采样率／增益，跳过 AD9361 预初始化。"
+      elif ! probe_rx_device "$RX3_URI" >"$LOG_DIR/rx3_preinit.log" 2>&1; then
+        echo "[match-rx][WARN] RX3 对方信息波未连接或探测超时；其余模块继续启动，见 $LOG_DIR/rx3_preinit.log" >&2
+      elif ! init_ad9361_rx "$RX3_URI" "$opponent_broadcast_freq" 540000 manual "$BROADCAST_RX_GAIN" "${RX_RF_PORT:-B_BALANCED}" defer \
+        >>"$LOG_DIR/rx3_preinit.log" 2>&1; then
+        echo "[match-rx][WARN] RX3 manual/${BROADCAST_RX_GAIN}dB 硬件回读失败；以设备降级状态继续启动，见 $LOG_DIR/rx3_preinit.log" >&2
+      fi
+    fi
   fi
   start_service rx ros2 launch rm_radio_ros rx2.launch.py \
     dry_run:="$RM_RADIO_DRY_RUN" \
     radio_side:="$RM_RADIO_SIDE" \
     rx1_uri:="$RX1_URI" \
     rx2_uri:="$RX2_URI" \
+    "${rx3_launch_args[@]}" \
     interference_level:="$INTERFERENCE_LEVEL" \
     broadcast_setters_json:="$rx1_setters" \
+    opponent_broadcast_setters_json:="$rx3_setters" \
     interference_setters_json:="$rx2_setters" \
     broadcast_demod_mode:="$BROADCAST_DEMOD_MODE" \
     broadcast_air_extractor_access_code_bits:="$BROADCAST_ACCESS_CODE_BITS" \
@@ -457,7 +495,7 @@ valid_rx_uri() {
 }
 
 restart_rx_for_device_selection() {
-  local request_uri1 request_uri2 rx_pid rx_index
+  local request_uri1 request_uri2 request_uri3 request_enable_rx3 current_enable_rx3 rx3_label rx_pid rx_index
   [[ -f "$RM_RADIO_DEVICE_SELECTION_REQUEST" ]] || return 0
   local -a selected_uris=()
   if ! mapfile -t selected_uris <"$RM_RADIO_DEVICE_SELECTION_REQUEST"; then
@@ -466,17 +504,27 @@ restart_rx_for_device_selection() {
   fi
   request_uri1="${selected_uris[0]:-}"
   request_uri2="${selected_uris[1]:-}"
+  if ((${#selected_uris[@]} >= 3)); then
+    request_uri3="${selected_uris[2]}"
+    request_enable_rx3=false
+    [[ -n "$request_uri3" ]] && request_enable_rx3=true
+  else
+    request_uri3="$RX3_URI"
+    request_enable_rx3="$RUN_RX3"
+  fi
+  current_enable_rx3=false
+  is_true "$RUN_RX3" && current_enable_rx3=true
   rm -f "$RM_RADIO_DEVICE_SELECTION_REQUEST"
-  if ((${#selected_uris[@]} != 2)) || ! valid_rx_uri "$request_uri1" || ! valid_rx_uri "$request_uri2" || [[ "$request_uri1" == "$request_uri2" ]]; then
-    echo "[match-rx][WARN] RX 设备切换请求无效；需提供两个不同的 ip:/usb:/rtlsdr: URI。" >&2
+  if ((${#selected_uris[@]} < 2 || ${#selected_uris[@]} > 3)) || ! valid_rx_uri "$request_uri1" || ! valid_rx_uri "$request_uri2" || [[ "$request_uri1" == "$request_uri2" ]] || { is_true "$request_enable_rx3" && { ! valid_rx_uri "$request_uri3" || [[ "$request_uri3" == "$request_uri1" || "$request_uri3" == "$request_uri2" ]]; }; }; then
+    echo "[match-rx][WARN] RX 设备切换请求无效；RX1/RX2 必须不同，启用的 RX3 也必须使用独立有效 URI。" >&2
     return 0
   fi
-  if [[ "$request_uri1" == "$RX1_URI" && "$request_uri2" == "$RX2_URI" ]]; then
+  if [[ "$request_uri1" == "$RX1_URI" && "$request_uri2" == "$RX2_URI" && "$request_uri3" == "$RX3_URI" && "$request_enable_rx3" == "$current_enable_rx3" ]]; then
     echo "[match-rx] RX 设备切换请求与当前配置一致；已按当前设备运行。"
     return 0
   fi
 
-  if [[ -n "$RTLSDR_LIBRARY_DIR" && ( "$request_uri1" == rtlsdr:* || "$request_uri2" == rtlsdr:* ) ]]; then
+  if [[ -n "$RTLSDR_LIBRARY_DIR" && ( "$request_uri1" == rtlsdr:* || "$request_uri2" == rtlsdr:* || ( "$request_enable_rx3" == true && "$request_uri3" == rtlsdr:* ) ) ]]; then
     if [[ ! -f "$RTLSDR_LIBRARY_DIR/librtlsdr.so.0" ]]; then
       echo "[match-rx][ERROR] RTL-SDR 驱动缺失，保留当前接收设备：$RTLSDR_LIBRARY_DIR/librtlsdr.so.0" >&2
       return 0
@@ -490,7 +538,9 @@ restart_rx_for_device_selection() {
   if ! is_true "$RUN_RX"; then
     RX1_URI="$request_uri1"
     RX2_URI="$request_uri2"
-    echo "[match-rx] RX 当前关闭；已保存新设备，下一次启动将使用 RX1=$RX1_URI、RX2=$RX2_URI。"
+    RX3_URI="$request_uri3"
+    RUN_RX3="$request_enable_rx3"
+    echo "[match-rx] RX 当前关闭；已保存新设备选择，RX3 enabled=$RUN_RX3。"
     return 0
   fi
 
@@ -506,7 +556,9 @@ restart_rx_for_device_selection() {
   fi
 
   rx_pid="${PIDS[$rx_index]}"
-  echo "[match-rx] 正在仅重启双路 RX：RX1=$request_uri1，RX2=$request_uri2。"
+  rx3_label="关闭"
+  is_true "$request_enable_rx3" && rx3_label="$request_uri3"
+  echo "[match-rx] 正在仅重启接收链路：RX1=$request_uri1，RX2=$request_uri2，RX3=$rx3_label。"
   kill -TERM -- "-$rx_pid" >/dev/null 2>&1 || kill -TERM "$rx_pid" >/dev/null 2>&1 || true
   for _ in $(seq 1 80); do
     kill -0 "$rx_pid" >/dev/null 2>&1 || break
@@ -520,9 +572,11 @@ restart_rx_for_device_selection() {
   PIDS[$rx_index]=0
   RX1_URI="$request_uri1"
   RX2_URI="$request_uri2"
-  export RX1_URI RX2_URI
+  RX3_URI="$request_uri3"
+  RUN_RX3="$request_enable_rx3"
+  export RX1_URI RX2_URI RX3_URI RUN_RX3
   start_rx_service
-  echo "[match-rx] 双路 RX 已使用新 URI 重新启动；裁判通信和 Dashboard 未重启。"
+  echo "[match-rx] RX 链路已使用新 URI 重新启动；裁判通信和 Dashboard 未重启。"
 }
 
 if is_true "$RUN_RECORDER"; then

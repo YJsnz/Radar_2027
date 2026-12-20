@@ -71,7 +71,9 @@ def component_id_from_path(path):
 
 def cad_mm_from_gltf_m(points):
     points = np.asarray(points, dtype=np.float64)
-    return points[:, [0, 2, 1]] * np.array([1000.0, 1000.0, -1000.0])
+    # GLB vertices use glTF (X, Y, Z) = CAD (X, Z, -Y).
+    # Convert back to CAD (X, Y, Z), matching the PLY exporter and PnP raycaster.
+    return points[:, [0, 2, 1]] * np.array([1000.0, -1000.0, 1000.0])
 
 
 class ImageView(QGraphicsView):

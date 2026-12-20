@@ -11,6 +11,7 @@
   --accent-soft: #e7f0f9;
   --rx1: #1d5f9f;
   --rx2: #12805c;
+  --rx3: #8054a8;
   --ok: #12805c;
   --ok-soft: #e2f4ec;
   --warn: #b7791f;
@@ -635,6 +636,8 @@ canvas#spectrumCanvas {
 }
 .line.rx1 { background: var(--rx1); }
 .line.rx2 { background: var(--rx2); }
+.line.rx3 { background: var(--rx3); }
+.legend-rx3[hidden] { display: none; }
 
 /* ---------- Waterfall: bitmap scroll, one raster row per pushed FFT ---------- */
 .waterfall-panel {
@@ -646,10 +649,11 @@ canvas#spectrumCanvas {
 .waterfall-grid {
   flex: 1 1 auto;
   display: grid;
-  grid-template-rows: repeat(2, minmax(60px, 1fr));
+  grid-template-rows: repeat(3, minmax(48px, 1fr));
   gap: 9px;
   min-height: 0;
 }
+.waterfall-grid.rx3-disabled { grid-template-rows: repeat(2, minmax(48px, 1fr)); }
 .waterfall-card {
   display: flex;
   flex-direction: column;
@@ -659,6 +663,7 @@ canvas#spectrumCanvas {
   border-radius: 8px;
   background: #0a1119;
 }
+.waterfall-card[hidden] { display: none; }
 .waterfall-title {
   flex: 0 0 auto;
   display: flex;
@@ -671,6 +676,7 @@ canvas#spectrumCanvas {
 }
 .waterfall-card.rx1 .waterfall-title span:first-child { color: #65b5ff; }
 .waterfall-card.rx2 .waterfall-title span:first-child { color: #55d6a7; }
+.waterfall-card.rx3 .waterfall-title span:first-child { color: #c29be8; }
 .waterfall-card canvas {
   flex: 1 1 auto;
   width: 100%;
@@ -701,6 +707,7 @@ canvas#spectrumCanvas {
 .q-card .q-sub { color: var(--muted); font-size: 11px; margin-top: 2px; }
 .q-card.rx1 { border-left: 3px solid var(--rx1); }
 .q-card.rx2 { border-left: 3px solid var(--rx2); }
+.q-card.rx3 { border-left: 3px solid var(--rx3); }
 .q-card.warning { background: var(--warn-soft); }
 .q-card.clipped { background: var(--bad-soft); border-color: var(--bad); }
 
@@ -751,6 +758,7 @@ canvas#spectrumCanvas {
 }
 .reception-panel.rx1 { border-top-color: var(--rx1); }
 .reception-panel.rx2 { border-top-color: var(--rx2); }
+.reception-panel.rx3 { border-top-color: var(--rx3); }
 .col-mid .reception-panel,
 .col-right .reception-panel { flex: 1 1 auto; }
 .col-mid .reception-panel { min-height: 260px; }
@@ -763,6 +771,9 @@ canvas#spectrumCanvas {
   margin-bottom: 6px;
 }
 .reception-head h2 { font-size: 15px; }
+.broadcast-source { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 11px; }
+.broadcast-source select { max-width: 100%; min-height: 28px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-soft); color: var(--text); }
+.broadcast-semantics { margin: 5px 0 8px; color: var(--muted); font-size: 10px; line-height: 1.4; }
 .reception-head .muted { display: block; margin-top: 2px; }
 
 .recv-age {
@@ -1089,7 +1100,7 @@ input:focus, select:focus { outline: 2px solid rgba(29, 95, 159, 0.18); border-c
   canvas#spectrumCanvas { min-height: 140px; }
   .legend { margin-top: 4px; font-size: 11px; }
   .waterfall-panel { min-height: 145px; }
-  .waterfall-grid { grid-template-rows: repeat(2, minmax(55px, 1fr)); gap: 6px; }
+  .waterfall-grid { grid-template-rows: repeat(3, minmax(45px, 1fr)); gap: 6px; }
   .waterfall-card { padding: 5px; }
   .waterfall-title { margin-bottom: 3px; }
   .waterfall-card canvas { min-height: 36px; }
@@ -1108,7 +1119,7 @@ input:focus, select:focus { outline: 2px solid rgba(29, 95, 159, 0.18); border-c
   .col { overflow: visible; }
   .spectrum-panel { min-height: 300px; }
   canvas#spectrumCanvas { min-height: 240px; }
-  .waterfall-panel { min-height: 360px; }
+  .waterfall-panel { min-height: 440px; }
   .decoded-body { max-height: min(55vh, 520px); overflow-y: auto; }
 }
 /* 地图档案状态与数据来源提示。 */

@@ -1,5 +1,6 @@
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
+from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
@@ -16,10 +17,13 @@ def generate_launch_description():
     radio_side = LaunchConfiguration('radio_side')
     rx1_uri = LaunchConfiguration('rx1_uri')
     rx2_uri = LaunchConfiguration('rx2_uri')
+    rx3_uri = LaunchConfiguration('rx3_uri')
+    rx3_enabled = LaunchConfiguration('rx3_enabled')
     interference_level = LaunchConfiguration('interference_level')
     flowgraph_dir = LaunchConfiguration('flowgraph_dir')
     setters_apply_settle_sec = LaunchConfiguration('setters_apply_settle_sec')
     broadcast_setters_json = LaunchConfiguration('broadcast_setters_json')
+    opponent_broadcast_setters_json = LaunchConfiguration('opponent_broadcast_setters_json')
     broadcast_access_bits = LaunchConfiguration('broadcast_air_extractor_access_code_bits')
     broadcast_access_hamming = LaunchConfiguration('broadcast_air_extractor_max_access_hamming')
     broadcast_length_hamming = LaunchConfiguration('broadcast_air_extractor_max_length_hamming')
@@ -111,10 +115,13 @@ def generate_launch_description():
         DeclareLaunchArgument('radio_side', default_value='red'),
         DeclareLaunchArgument('rx1_uri', default_value='ip:192.168.2.1'),
         DeclareLaunchArgument('rx2_uri', default_value='ip:192.168.3.1'),
+        DeclareLaunchArgument('rx3_enabled', default_value='false'),
+        DeclareLaunchArgument('rx3_uri', default_value=''),
         DeclareLaunchArgument('interference_level', default_value='1'),
         DeclareLaunchArgument('flowgraph_dir', default_value=''),
         DeclareLaunchArgument('setters_apply_settle_sec', default_value='0.15'),
         DeclareLaunchArgument('broadcast_setters_json', default_value='{}'),
+        DeclareLaunchArgument('opponent_broadcast_setters_json', default_value='{}'),
         DeclareLaunchArgument('broadcast_air_extractor_access_code_bits', default_value='40'),
         DeclareLaunchArgument('broadcast_air_extractor_max_access_hamming', default_value='6'),
         DeclareLaunchArgument('broadcast_air_extractor_max_length_hamming', default_value='2'),
@@ -221,6 +228,42 @@ def generate_launch_description():
                 'iq_decoder_low_pass_hz': ParameterValue(interference_iq_decoder_low_pass_hz, value_type=float),
                 'recording_role': 'rx2',
                 'setters_json': ParameterValue(interference_setters_json, value_type=str),
+            }],
+            emulate_tty=True,
+        ),
+        Node(
+            package='rm_radio_ros',
+            executable='rm_gfsk_node',
+            name='rm_gfsk_opponent_node',
+            output='screen',
+            condition=IfCondition(rx3_enabled),
+            respawn=True,
+            respawn_delay=2.0,
+            parameters=[params, {
+                **common_params,
+                'rx_uri': ParameterValue(rx3_uri, value_type=str),
+                'rx_profile': 'broadcast',
+                'receive_role': 'opponent_broadcast',
+                'air_extractor_access_code_bits': ParameterValue(broadcast_access_bits, value_type=int),
+                'air_extractor_max_access_hamming': ParameterValue(broadcast_access_hamming, value_type=int),
+                'air_extractor_max_length_hamming': ParameterValue(broadcast_length_hamming, value_type=int),
+                'frontend_profile': ParameterValue(broadcast_frontend_profile, value_type=str),
+                'demod_mode': ParameterValue(broadcast_demod_mode, value_type=str),
+                'input_sps': ParameterValue(broadcast_input_sps, value_type=float),
+                'iq_decoder_enabled': ParameterValue(broadcast_iq_decoder_enabled, value_type=bool),
+                'iio_capture_decoder_enabled': ParameterValue(iio_capture_decoder_enabled, value_type=bool),
+                'iio_capture_decoder_only': ParameterValue(iio_capture_decoder_only, value_type=bool),
+                'iio_capture_seconds': ParameterValue(iio_capture_seconds, value_type=float),
+                'iio_capture_period_sec': ParameterValue(iio_capture_period_sec, value_type=float),
+                'iio_capture_start_delay_sec': ParameterValue(iio_capture_start_delay_sec, value_type=float),
+                'iq_decoder_autotune_mode': ParameterValue(broadcast_iq_decoder_autotune_mode, value_type=str),
+                'iq_decoder_low_pass_hz': ParameterValue(broadcast_iq_decoder_low_pass_hz, value_type=float),
+                'iq_decoder_sps_values': ParameterValue(broadcast_iq_decoder_sps_values, value_type=str),
+                'iq_decoder_offset_step': ParameterValue(broadcast_iq_decoder_offset_step, value_type=int),
+                'iq_decoder_max_payloads': ParameterValue(broadcast_iq_decoder_max_payloads, value_type=int),
+                'iq_decoder_max_frames': ParameterValue(broadcast_iq_decoder_max_frames, value_type=int),
+                'recording_role': 'rx3',
+                'setters_json': ParameterValue(opponent_broadcast_setters_json, value_type=str),
             }],
             emulate_tty=True,
         ),

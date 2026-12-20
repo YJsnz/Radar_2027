@@ -23,12 +23,6 @@ def _force_pyqt5_qt_plugin_path():
 
 _force_pyqt5_qt_plugin_path()
 
-# Scale only this Qt process; subprocesses keep the scale factor supplied by
-# the caller (if any), so calibration and match windows do not inherit this UI
-# enlargement accidentally.
-_QT_SCALE_FACTOR_FROM_PARENT = os.environ.get("QT_SCALE_FACTOR")
-os.environ["QT_SCALE_FACTOR"] = "1.7"
-
 from serial.tools import list_ports
 
 from PyQt5.QtCore import QProcess, QProcessEnvironment, QSize, Qt, QTimer
@@ -70,11 +64,12 @@ from calibration_presets import (
 from config_editor import load_config, update_config_values
 from recording_storage import suggest_recording_storage
 from runtime_status import clear_runtime_status, read_runtime_status
-from map_assets import apply_map_runtime, map_binding, default_preset_name
+from map_assets import simulation_pose_path, apply_map_runtime, map_binding, default_preset_name
 from camera_calibration import validate_map_calibration
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent
+REPO_ROOT = PROJECT_ROOT.parent
 CONFIG_PATH = PROJECT_ROOT / "config.yaml"
 RADIO_CONFIG_PATH = PROJECT_ROOT.parent / "radio" / "apps" / "match_rx" / "config.yaml"
 RADIO_DEVICE_DISCOVERY_SCRIPT = PROJECT_ROOT / "radio_device_discovery.py"
@@ -476,18 +471,16 @@ class MatchLauncher(QMainWindow):
         self._append_log("比赛启动台已就绪")
 
     def _size_for_available_screen(self):
+        # Avoid the previous layout's minimum size blocking a switch to compact mode.
+        self.setMinimumSize(480, 320)
         screen = QApplication.primaryScreen()
         available = screen.availableGeometry() if screen is not None else None
-        if available is None or available.width() <= 0 or available.height() <= 0:
-            self.setMinimumSize(900, 600)
+        if not available or not available.isValid():
             self.resize(1440, 900)
             return
 
-        minimum_width = min(1024, max(1, available.width()))
-        minimum_height = min(600, max(1, available.height()))
-        width = min(1540, max(minimum_width, int(available.width() * 0.92)))
-        height = min(980, max(minimum_height, int(available.height() * 0.90)))
-        self.setMinimumSize(minimum_width, minimum_height)
+        width = min(1540, int(available.width() * 0.94))
+        height = min(980, int(available.height() * 0.90))
         self.resize(width, height)
         self.move(available.center().x() - width // 2, available.center().y() - height // 2)
 
@@ -501,7 +494,7 @@ class MatchLauncher(QMainWindow):
 
         header = QFrame()
         header.setObjectName("header")
-        header.setFixedHeight(104)
+        self.header = header
         header_layout = QHBoxLayout(header)
         header_layout.setContentsMargins(30, 16, 30, 16)
 
@@ -541,7 +534,6 @@ class MatchLauncher(QMainWindow):
         self.settings_scroll = QScrollArea()
         self.settings_scroll.setWidgetResizable(True)
         self.settings_scroll.setMinimumWidth(0)
-        self.settings_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.settings_scroll.setFrameShape(QFrame.NoFrame)
         settings_widget = QWidget()
         settings_widget.setObjectName("settingsContent")
@@ -588,9 +580,9 @@ class MatchLauncher(QMainWindow):
         toggle_layout.setHorizontalSpacing(18)
         toggle_layout.setVerticalSpacing(8)
         self.multi_car = QCheckBox("多车识别")
-        self.record_video_checkbox = QCheckBox("录制视觉画面 + 标定地图")
+        self.record_video_checkbox = QCheckBox("录制视觉画面 + 地图 + 原始输入")
         self.record_video_checkbox.setToolTip(
-            "启动比赛后自动录制；优先写入已挂载外接硬盘，未检测到时写入默认目录"
+            "启动比赛后同步录制地图、处理后相机和去畸变/识别叠加前的原始输入；优先写入已挂载外接硬盘"
         )
         self.blind_zone = QCheckBox("盲区预测")
         toggle_layout.addWidget(self.multi_car, 0, 0)
@@ -676,16 +668,20 @@ class MatchLauncher(QMainWindow):
 
         self.rx1_device = StyledComboBox()
         self.rx2_device = StyledComboBox()
-        self.rx_device_status = QLabel("尚未扫描接收设备。请先刷新，再分别选择 RX1 和 RX2。")
+        self.rx3_device = StyledComboBox()
+        self.rx3_enabled = QCheckBox("启用 RX3 对方信息波接收")
+        self.rx_device_status = QLabel("尚未扫描接收设备。RX1/RX2 为必选，RX3 可选。")
         self.rx_device_status.setWordWrap(True)
         serial_form.addRow("RX1 信息波接收设备", self.rx1_device)
         serial_form.addRow("RX2 干扰波接收设备", self.rx2_device)
+        serial_form.addRow("RX3 对方信息波接收设备", self.rx3_device)
+        serial_form.addRow("第三路接收", self.rx3_enabled)
         rx_device_actions = QWidget()
         rx_device_actions_layout = QHBoxLayout(rx_device_actions)
         rx_device_actions_layout.setContentsMargins(0, 0, 0, 0)
         rx_device_actions_layout.setSpacing(10)
         self.refresh_rx_devices_button = QPushButton("刷新设备")
-        self.apply_rx_devices_button = QPushButton("应用并重启双路 RX")
+        self.apply_rx_devices_button = QPushButton("应用并重启 RX")
         self.apply_rx_devices_button.setObjectName("startButton")
         rx_device_actions_layout.addWidget(self.refresh_rx_devices_button)
         rx_device_actions_layout.addWidget(self.apply_rx_devices_button, 1)
@@ -701,6 +697,54 @@ class MatchLauncher(QMainWindow):
         self.calibration_strategy_status = QLabel()
         self.calibration_strategy_status.setWordWrap(True)
         calibration_form.addRow(self.calibration_strategy_status)
+
+        self.pnp_form_rows = []
+
+        def add_pnp_row(label, field):
+            calibration_form.addRow(label, field)
+            self.pnp_form_rows.append((calibration_form.labelForField(field), field))
+
+        pnp_config = self.config.get("calibration", {}).get("pnp", {})
+        self.pnp_pairs_path = QLineEdit(str(pnp_config.get(
+            "pairs_path", "tool/data/map2027/step-landmarks-v1.json")))
+        self.pnp_pairs_browse = QPushButton("选择…")
+        self.pnp_pairs_browse.clicked.connect(self._browse_pnp_pairs)
+        add_pnp_row("PnP 地标配对 JSON", self._make_path_row(
+            self.pnp_pairs_path, self.pnp_pairs_browse))
+
+        self.pnp_intrinsics_session = QLineEdit(str(pnp_config.get(
+            "intrinsics_session", "tool/data/intrinsics/20261119T092303Z-c2e877ea")))
+        self.pnp_intrinsics_browse = QPushButton("选择…")
+        self.pnp_intrinsics_browse.clicked.connect(self._browse_pnp_intrinsics)
+        add_pnp_row("候选内参采集目录", self._make_path_row(
+            self.pnp_intrinsics_session, self.pnp_intrinsics_browse))
+
+        self.pnp_pose_path = QLineEdit(str(pnp_config.get(
+            "pose_path", "tool/data/map2027/pnp-pose-{side}.json")))
+        self.pnp_pose_path.textChanged.connect(self._update_calibration_strategy_fields)
+        self.pnp_pose_browse = QPushButton("保存到…")
+        self.pnp_pose_browse.clicked.connect(self._browse_pnp_pose)
+        add_pnp_row("PnP 位姿输出", self._make_path_row(
+            self.pnp_pose_path, self.pnp_pose_browse))
+
+        self.pnp_allow_intrinsics_resize = QCheckBox(
+            "允许按图片尺寸缩放 K（仅测试，不能用于现场验收）")
+        self.pnp_allow_intrinsics_resize.setChecked(bool(
+            pnp_config.get("allow_intrinsics_resize", True)))
+        add_pnp_row("内参尺寸", self.pnp_allow_intrinsics_resize)
+        self.pnp_allow_test_fallback = QCheckBox(
+            "RANSAC 失败时允许全拟合点回退（仅测试）")
+        self.pnp_allow_test_fallback.setChecked(bool(
+            pnp_config.get("allow_test_fallback", True)))
+        add_pnp_row("测试回退", self.pnp_allow_test_fallback)
+        self.pnp_undistorted_pixels = QCheckBox(
+            "配对像素来自同一 K 的 remap 输出（使用零 D）")
+        self.pnp_undistorted_pixels.setChecked(bool(
+            pnp_config.get("undistorted_pixels", False)))
+        add_pnp_row("像素图像域", self.pnp_undistorted_pixels)
+        self.pnp_raycast = QCheckBox("求解后加载完整场地网格，验证像素到地形首交（内存占用较大）")
+        self.pnp_raycast.setChecked(bool(pnp_config.get("raycast", True)))
+        add_pnp_row("求交验证", self.pnp_raycast)
 
         self.map_profile_status = QLabel()
         self.map_profile_status.setWordWrap(True)
@@ -763,7 +807,12 @@ class MatchLauncher(QMainWindow):
         self.settings_nav_group = QButtonGroup(self)
         self.settings_nav_group.setExclusive(True)
         self.settings_nav_buttons = []
-        for index, title in enumerate(("比赛参数", "设备与通信", "标定与测试")):
+        titles = ("比赛参数", "设备与通信", "标定与测试")
+        self.page_selector = QComboBox()
+        self.page_selector.addItems(titles)
+        self.page_selector.currentIndexChanged.connect(self._select_settings_page)
+        settings_layout.insertWidget(0, self.page_selector)
+        for index, title in enumerate(titles):
             button = QPushButton(f"{index + 1:02d}    {title}")
             button.setObjectName("settingsNavItem")
             button.setCheckable(True)
@@ -785,7 +834,10 @@ class MatchLauncher(QMainWindow):
         settings_shell_layout.addWidget(self.settings_scroll, 1)
 
         operations = QWidget()
-        self.operations = operations
+        self.operations = QScrollArea()
+        self.operations.setFrameShape(QFrame.NoFrame)
+        self.operations.setWidgetResizable(True)
+        self.operations.setWidget(operations)
         operations.setMinimumWidth(0)
         operations_layout = QVBoxLayout(operations)
         operations_layout.setContentsMargins(2, 2, 2, 2)
@@ -798,6 +850,7 @@ class MatchLauncher(QMainWindow):
         actions_layout.setSpacing(12)
         action_title = QLabel("比赛控制")
         action_title.setObjectName("sectionTitle")
+        self.action_title = action_title
         actions_layout.addWidget(action_title)
 
         self.save_button = QPushButton("保存比赛配置")
@@ -817,14 +870,15 @@ class MatchLauncher(QMainWindow):
         self.stop_button.setIcon(self.style().standardIcon(QStyle.SP_MediaStop))
         self.stop_button.setIconSize(QSize(24, 24))
         self.stop_button.setEnabled(False)
-        actions_layout.addWidget(self.save_button)
-        actions_layout.addWidget(self.calibrate_button)
-        actions_layout.addWidget(self.start_button)
-        actions_layout.addWidget(self.stop_button)
+        self.action_grid = QGridLayout()
+        self.action_grid.setSpacing(12)
+        actions_layout.addLayout(self.action_grid)
+        self._action_columns = None
         operations_layout.addWidget(actions_section)
 
         log_title = QLabel("实时输出")
         log_title.setObjectName("sectionTitle")
+        self.log_title = log_title
         operations_layout.addWidget(log_title)
         self.log_output = QPlainTextEdit()
         self.log_output.setReadOnly(True)
@@ -838,7 +892,7 @@ class MatchLauncher(QMainWindow):
         self.workspace_splitter.setChildrenCollapsible(False)
         self.workspace_splitter.setHandleWidth(7)
         self.workspace_splitter.addWidget(self.settings_shell)
-        self.workspace_splitter.addWidget(operations)
+        self.workspace_splitter.addWidget(self.operations)
         self.workspace_splitter.setStretchFactor(0, 6)
         self.workspace_splitter.setStretchFactor(1, 4)
         self.workspace_splitter.setSizes([680, 450])
@@ -850,7 +904,7 @@ class MatchLauncher(QMainWindow):
         self._workspace_mode = None
         self.workspace_stack.addWidget(self.wide_workspace)
         self.workspace_stack.addWidget(self.compact_workspace)
-        self._set_workspace_mode(self.width() < 1440)
+        self._adapt_workspace()
 
     @staticmethod
     def _make_section(title):
@@ -871,6 +925,23 @@ class MatchLauncher(QMainWindow):
         form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
         layout.addLayout(form)
         return section, form
+
+    def _adapt_workspace(self):
+        compact = self.width() < 1440
+        narrow = self.width() < 960 or self.height() < 520
+        self.action_title.setVisible(self.height() >= 560)
+        self.log_title.setVisible(self.height() >= 560)
+        short = self.height() < 800
+        self.header.setVisible(not short and not narrow)
+        self.settings_nav.setVisible(not narrow)
+        self.page_selector.setVisible(narrow)
+        columns = 2 if compact and self.width() >= 640 and self.height() < 900 else 1
+        if columns != self._action_columns:
+            buttons = (self.save_button, self.calibrate_button, self.start_button, self.stop_button)
+            for index, button in enumerate(buttons):
+                self.action_grid.addWidget(button, index // columns, index % columns)
+            self._action_columns = columns
+        self._set_workspace_mode(compact)
 
     def _set_workspace_mode(self, compact):
         mode = "compact" if compact else "wide"
@@ -899,7 +970,7 @@ class MatchLauncher(QMainWindow):
         if self._workspace_mode != "wide" or self.workspace_splitter.width() <= 0:
             return
         total_width = self.workspace_splitter.width()
-        settings_width = int(total_width * 0.62)
+        settings_width = int(total_width * 0.66)
         self.workspace_splitter.setSizes([settings_width, total_width - settings_width])
 
     def resizeEvent(self, event):
@@ -914,7 +985,7 @@ class MatchLauncher(QMainWindow):
                 "workspace_splitter",
             )
         ):
-            self._set_workspace_mode(self.width() < 1440)
+            self._adapt_workspace()
 
     def _add_settings_page(self, section):
         page = QWidget()
@@ -929,6 +1000,8 @@ class MatchLauncher(QMainWindow):
         if 0 <= index < self.settings_pages.count():
             self.settings_pages.setCurrentIndex(index)
             self.settings_nav_buttons[index].setChecked(True)
+            self.page_selector.setCurrentIndex(index)
+            self.settings_scroll.verticalScrollBar().setValue(0)
 
     def _connect_signals(self):
         self.save_button.clicked.connect(lambda: self._save_configuration(show_message=True))
@@ -945,6 +1018,12 @@ class MatchLauncher(QMainWindow):
         self.blue_side.toggled.connect(
             lambda checked: self._refresh_calibration_presets() if checked else None
         )
+        self.red_side.toggled.connect(
+            lambda checked: self._update_calibration_strategy_fields() if checked else None
+        )
+        self.blue_side.toggled.connect(
+            lambda checked: self._update_calibration_strategy_fields() if checked else None
+        )
         self.points_per_layer.valueChanged.connect(self._refresh_calibration_presets)
         self.calibration_strategy.currentIndexChanged.connect(
             self._update_calibration_strategy_fields
@@ -956,6 +1035,8 @@ class MatchLauncher(QMainWindow):
         self.apply_rx_devices_button.clicked.connect(self._apply_rx_devices)
         self.rx1_device.currentIndexChanged.connect(self._update_rx_apply_state)
         self.rx2_device.currentIndexChanged.connect(self._update_rx_apply_state)
+        self.rx3_device.currentIndexChanged.connect(self._update_rx_apply_state)
+        self.rx3_enabled.toggled.connect(self._update_rx_apply_state)
 
     def _load_settings(self):
         global_config = self.config.get("global", {})
@@ -968,7 +1049,10 @@ class MatchLauncher(QMainWindow):
             self.config.get("algorithm", {}).get("mode", "legacy"),
         )
         self.multi_car.setChecked(bool(global_config.get("multi_car_recognition", True)))
-        self.record_video_checkbox.setChecked(bool(global_config.get("save_img", False)))
+        recording_config = self.config.get("recording", {})
+        self.record_video_checkbox.setChecked(
+            bool(recording_config.get("enabled", global_config.get("save_img", False)))
+        )
         self._initialize_recording_path()
         self.blind_zone.setChecked(bool(self.config.get("blind_zone", {}).get("enabled", True)))
         if self.config.get('_map_profile'):
@@ -1003,6 +1087,20 @@ class MatchLauncher(QMainWindow):
         )
         self.points_per_layer.setValue(int(calibration_config.get("points_per_layer", 4)))
         self.run_after_save.setChecked(bool(calibration_config.get("run_after_save", True)))
+        pnp_config = calibration_config.get("pnp", {})
+        self.pnp_pairs_path.setText(str(pnp_config.get(
+            "pairs_path", "tool/data/map2027/step-landmarks-v1.json")))
+        self.pnp_intrinsics_session.setText(str(pnp_config.get(
+            "intrinsics_session", "tool/data/intrinsics/20261119T092303Z-c2e877ea")))
+        self.pnp_pose_path.setText(str(pnp_config.get(
+            "pose_path", "tool/data/map2027/pnp-pose-{side}.json")))
+        self.pnp_allow_intrinsics_resize.setChecked(bool(
+            pnp_config.get("allow_intrinsics_resize", True)))
+        self.pnp_allow_test_fallback.setChecked(bool(
+            pnp_config.get("allow_test_fallback", True)))
+        self.pnp_undistorted_pixels.setChecked(bool(
+            pnp_config.get("undistorted_pixels", False)))
+        self.pnp_raycast.setChecked(bool(pnp_config.get("raycast", True)))
         self._refresh_calibration_presets()
         self._update_calibration_strategy_fields()
         test_config = global_config.get("test", {})
@@ -1049,14 +1147,27 @@ class MatchLauncher(QMainWindow):
         return {
             "rx1": str(radio_config.get("rx1_uri", "")).strip(),
             "rx2": str(radio_config.get("rx2_uri", "")).strip(),
+            "rx3": str(radio_config.get("rx3_uri", "")).strip(),
+            "rx3_enabled": bool(radio_config.get("rx3_enabled", False)),
         }
 
     def _populate_rx_device_boxes(self, devices, configured_uris):
-        for combo, role in ((self.rx1_device, "rx1"), (self.rx2_device, "rx2")):
+        self.rx3_enabled.blockSignals(True)
+        self.rx3_enabled.setChecked(configured_uris.get("rx3_enabled", False))
+        self.rx3_enabled.blockSignals(False)
+        for combo, role in (
+            (self.rx1_device, "rx1"),
+            (self.rx2_device, "rx2"),
+            (self.rx3_device, "rx3"),
+        ):
             configured_uri = configured_uris.get(role, "")
             combo.blockSignals(True)
             combo.clear()
             selected_index = -1
+            if role == "rx3":
+                combo.addItem("不启用 RX3", "")
+                combo.setItemData(0, True, Qt.UserRole + 1)
+                selected_index = 0 if not configured_uri else -1
             for device in devices:
                 uri = str(device.get("uri", "")).strip()
                 if not uri:
@@ -1088,7 +1199,7 @@ class MatchLauncher(QMainWindow):
         self.rx_device_status.setText("正在扫描 PlutoSDR 和 RTL-SDR；扫描期间启动台仍可操作。")
         self._append_log("正在扫描 IIO/PlutoSDR 与 Soapy/RTL-SDR 设备…")
         arguments = [str(RADIO_DEVICE_DISCOVERY_SCRIPT)]
-        for uri in (configured.get("rx1", ""), configured.get("rx2", "")):
+        for uri in (configured.get("rx1", ""), configured.get("rx2", ""), configured.get("rx3", "")):
             if uri:
                 arguments.extend(("--current-uri", uri))
         environment = QProcessEnvironment.systemEnvironment()
@@ -1145,7 +1256,7 @@ class MatchLauncher(QMainWindow):
         )
         if available_count:
             self.rx_device_status.setText(
-                f"发现 {available_count} 台可用接收设备。RX1/RX2 必须选择不同设备；"
+                f"发现 {available_count} 台可用接收设备。启用的 RX1/RX2/RX3 必须选择不同设备；"
                 "RTL-SDR 需已安装匹配的 Soapy 驱动。"
                 + (
                     f"另有 {inaccessible_plutos} 台 Pluto 已通过 USB 识别，但 IIO 无法打开；"
@@ -1187,23 +1298,31 @@ class MatchLauncher(QMainWindow):
         return (
             (self.rx1_device.currentData(), self.rx1_device.currentData(Qt.UserRole + 1) is True),
             (self.rx2_device.currentData(), self.rx2_device.currentData(Qt.UserRole + 1) is True),
+            (self.rx3_device.currentData(), self.rx3_device.currentData(Qt.UserRole + 1) is True),
         )
 
     def _update_rx_apply_state(self, *_args):
         if not hasattr(self, "apply_rx_devices_button"):
             return
-        (rx1_uri, rx1_available), (rx2_uri, rx2_available) = self._selected_rx_devices()
+        (rx1_uri, rx1_available), (rx2_uri, rx2_available), (rx3_uri, rx3_available) = self._selected_rx_devices()
+        rx3_valid = not self.rx3_enabled.isChecked() or bool(rx3_available and rx3_uri)
+        active_uris = [rx1_uri, rx2_uri] + ([rx3_uri] if self.rx3_enabled.isChecked() else [])
         self.apply_rx_devices_button.setEnabled(
-            bool(rx1_available and rx2_available and rx1_uri and rx2_uri and rx1_uri != rx2_uri)
+            bool(rx1_available and rx2_available and rx1_uri and rx2_uri and rx3_valid and len(set(active_uris)) == len(active_uris))
         )
 
     def _apply_rx_devices(self):
-        (rx1_uri, rx1_available), (rx2_uri, rx2_available) = self._selected_rx_devices()
+        (rx1_uri, rx1_available), (rx2_uri, rx2_available), (rx3_uri, rx3_available) = self._selected_rx_devices()
+        rx3_enabled = self.rx3_enabled.isChecked()
         if not rx1_available or not rx2_available:
             QMessageBox.warning(self, "设备尚未确认", "请先刷新设备，并为 RX1、RX2 各选择一台已检测到的设备。")
             return
-        if rx1_uri == rx2_uri:
-            QMessageBox.warning(self, "设备重复", "RX1 和 RX2 不能指向同一台设备。")
+        active_uris = [rx1_uri, rx2_uri] + ([rx3_uri] if rx3_enabled else [])
+        if rx3_enabled and not rx3_available:
+            QMessageBox.warning(self, "设备尚未确认", "启用 RX3 时，请先刷新并选择一台已检测到的第三台 SDR。")
+            return
+        if len(set(active_uris)) != len(active_uris):
+            QMessageBox.warning(self, "设备重复", "已启用的 RX1、RX2、RX3 必须分别使用不同 SDR。")
             return
 
         try:
@@ -1212,7 +1331,7 @@ class MatchLauncher(QMainWindow):
         except Exception as error:
             QMessageBox.critical(self, "无线电配置读取失败", str(error))
             return
-        if rtl_library_dir and any(str(uri).startswith("rtlsdr:") for uri in (rx1_uri, rx2_uri)):
+        if rtl_library_dir and any(str(uri).startswith("rtlsdr:") for uri in active_uris):
             driver_path = Path(rtl_library_dir).expanduser() / "librtlsdr.so.0"
             if not driver_path.is_file():
                 QMessageBox.warning(
@@ -1226,6 +1345,8 @@ class MatchLauncher(QMainWindow):
             update_config_values(RADIO_CONFIG_PATH, {
                 "radio.rx1_uri": str(rx1_uri),
                 "radio.rx2_uri": str(rx2_uri),
+                "radio.rx3_uri": str(rx3_uri or ""),
+                "radio.rx3_enabled": rx3_enabled,
             })
         except Exception as error:
             QMessageBox.critical(self, "无线电配置保存失败", str(error))
@@ -1239,7 +1360,8 @@ class MatchLauncher(QMainWindow):
         except Exception:
             pass
         payload = json.dumps({
-            "sdr_uris": {"rx1": str(rx1_uri), "rx2": str(rx2_uri)},
+            "sdr_uris": {"rx1": str(rx1_uri), "rx2": str(rx2_uri), "rx3": str(rx3_uri or "")},
+            "rx3_enabled": rx3_enabled,
             "persist": True,
         }).encode("utf-8")
         dashboard_synced = False
@@ -1263,7 +1385,7 @@ class MatchLauncher(QMainWindow):
             request_path.parent.mkdir(parents=True, exist_ok=True)
             temporary_path = request_path.with_name(f".{request_path.name}.{os.getpid()}.tmp")
             with temporary_path.open("w", encoding="utf-8") as request_file:
-                request_file.write(f"{rx1_uri}\n{rx2_uri}\n")
+                request_file.write(f"{rx1_uri}\n{rx2_uri}\n{rx3_uri if rx3_enabled else ''}\n")
                 request_file.flush()
                 os.fsync(request_file.fileno())
             os.chmod(temporary_path, 0o600)
@@ -1274,11 +1396,11 @@ class MatchLauncher(QMainWindow):
             return
 
         self._append_log(
-            f"已保存 RX1={rx1_uri}、RX2={rx2_uri}，正在请求无线电管理脚本仅重启双路 RX。"
+            f"已保存 RX1={rx1_uri}、RX2={rx2_uri}、RX3={rx3_uri if rx3_enabled else '关闭'}，正在请求无线电管理脚本重启接收链路。"
         )
         if dashboard_synced:
             self.rx_device_status.setText(
-                "配置已保存并提交 RX 切换请求。双路接收会短暂中断，裁判通信和 Dashboard 保持运行。"
+                "配置已保存并提交 RX 切换请求。接收链路会短暂中断，裁判通信和 Dashboard 保持运行。"
             )
         else:
             self.rx_device_status.setText(
@@ -1337,19 +1459,43 @@ class MatchLauncher(QMainWindow):
     def _update_calibration_strategy_fields(self, *_):
         strategy = str(self.calibration_strategy.currentData() or "two_layer_mask")
         two_layer_enabled = strategy == "two_layer_mask"
+        pnp_enabled = strategy == "pnp_3d"
+        side = "R" if self.red_side.isChecked() else "B"
+        side_name = "红方" if side == "R" else "蓝方"
         map_profile_enabled = bool(self.config.get("_map_profile"))
         self.calibration_preset.setEnabled(two_layer_enabled)
         self.refresh_presets_button.setEnabled(two_layer_enabled)
         self.points_per_layer.setEnabled(two_layer_enabled and not map_profile_enabled)
         self.run_after_save.setEnabled(two_layer_enabled)
+        for control in (
+            self.pnp_pairs_path, self.pnp_pairs_browse,
+            self.pnp_intrinsics_session, self.pnp_intrinsics_browse,
+            self.pnp_pose_path, self.pnp_pose_browse,
+            self.pnp_allow_intrinsics_resize, self.pnp_allow_test_fallback,
+            self.pnp_undistorted_pixels, self.pnp_raycast,
+        ):
+            control.setEnabled(pnp_enabled)
+        for label, field in self.pnp_form_rows:
+            if label is not None:
+                label.setVisible(pnp_enabled)
+            field.setVisible(pnp_enabled)
         if two_layer_enabled:
             self.calibration_strategy_status.setText(
-                "当前可用：按己方地图预制采集两层图像对应点，并使用双层掩码投影。"
+                "双层掩码不读取 PnP 位姿文件；使用己方地图档案的两层矩阵进行投影。"
             )
         else:
+            try:
+                pose_path = self._pnp_match_pose_path(side)
+            except (IndexError, KeyError, ValueError) as error:
+                self.calibration_strategy_status.setText(f"三维 PnP 比赛路径无效：{error}")
+                return
+            pose_status = "比赛所需位姿文件已存在" if pose_path.is_file() else "比赛所需位姿文件尚未生成"
             self.calibration_strategy_status.setText(
-                "研发验证中：三维地标配对、PnP 求解和比赛地形投影尚未接入启动台。"
-                "该选项会保存，但暂不能启动标定或比赛流程。"
+                f"三维 PnP：标定需地标配对 JSON 和内参会话，并生成 {side_name} 位姿；"
+                f"比赛需 {side_name} 位姿文件（{pose_status}：{pose_path}）。"
+                "可选加载完整 3D 网格做像素首交。"
+                "旧赛季照片、缩放内参或全点回退生成的位姿仅允许在测试图像/测试视频中运行，"
+                "不能用于现场精度验收。"
             )
 
     def _update_mode_fields(self):
@@ -1457,6 +1603,50 @@ class MatchLauncher(QMainWindow):
             selected = PROJECT_ROOT / selected
         return selected.resolve()
 
+    @staticmethod
+    def _absolute_repo_path(value):
+        selected = Path(str(value).strip()).expanduser()
+        return selected.resolve() if selected.is_absolute() else (REPO_ROOT / selected).resolve()
+
+    def _pnp_match_pose_path(self, side):
+        simulated = simulation_pose_path("pnp_3d", self.config["global"].get("test"))
+        return simulated or self._pnp_pose_path_for_side(side)
+
+    def _pnp_pose_path_for_side(self, side):
+        template = self.pnp_pose_path.text().strip() or "tool/data/map2027/pnp-pose-{side}.json"
+        return self._absolute_repo_path(template.format(side=side))
+
+    @staticmethod
+    def _make_path_row(line_edit, browse_button):
+        row = QWidget()
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+        layout.addWidget(line_edit, 1)
+        layout.addWidget(browse_button)
+        return row
+
+    def _browse_pnp_pairs(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "选择地标配对 JSON", str(self._absolute_repo_path(self.pnp_pairs_path.text())),
+            "JSON 文件 (*.json)")
+        if path:
+            self.pnp_pairs_path.setText(str(Path(path).resolve()))
+
+    def _browse_pnp_intrinsics(self):
+        path = QFileDialog.getExistingDirectory(
+            self, "选择内参采集目录", str(self._absolute_repo_path(self.pnp_intrinsics_session.text())),
+            QFileDialog.ShowDirsOnly)
+        if path:
+            self.pnp_intrinsics_session.setText(str(Path(path).resolve()))
+
+    def _browse_pnp_pose(self):
+        path, _ = QFileDialog.getSaveFileName(
+            self, "PnP 位姿输出文件", str(self._absolute_repo_path(self.pnp_pose_path.text())),
+            "JSON 文件 (*.json)")
+        if path:
+            self.pnp_pose_path.setText(str(Path(path).resolve()))
+
     def _browse_recording_directory(self):
         initial = self._normalized_recording_path() or self._configured_default_recording_root()
         directory = QFileDialog.getExistingDirectory(
@@ -1497,7 +1687,6 @@ class MatchLauncher(QMainWindow):
             "global.multi_car_recognition": self.multi_car.isChecked(),
             "global.use_serial": mode == "legacy_serial",
             "referee.transport": mode,
-            "global.save_img": self.record_video_checkbox.isChecked(),
             "recording.selected_root": str(recording_path),
             "global.test.video_path": self.test_video.text().strip(),
             "blind_zone.enabled": self.blind_zone.isChecked(),
@@ -1512,6 +1701,21 @@ class MatchLauncher(QMainWindow):
             "camera_params.gain": float(self.gain.value()),
             "camera_params.device_serial": self.camera_serial.text().strip(),
         }
+        if "enabled" in self.config.get("recording", {}):
+            updates["recording.enabled"] = self.record_video_checkbox.isChecked()
+        else:
+            # 兼容尚未迁移到 recording.enabled 的旧版现场配置。
+            updates["global.save_img"] = self.record_video_checkbox.isChecked()
+        if updates["calibration.strategy"] == "pnp_3d":
+            updates.update({
+                "calibration.pnp.pairs_path": self.pnp_pairs_path.text().strip(),
+                "calibration.pnp.intrinsics_session": self.pnp_intrinsics_session.text().strip(),
+                "calibration.pnp.pose_path": self.pnp_pose_path.text().strip(),
+                "calibration.pnp.allow_intrinsics_resize": self.pnp_allow_intrinsics_resize.isChecked(),
+                "calibration.pnp.allow_test_fallback": self.pnp_allow_test_fallback.isChecked(),
+                "calibration.pnp.undistorted_pixels": self.pnp_undistorted_pixels.isChecked(),
+                "calibration.pnp.raycast": self.pnp_raycast.isChecked(),
+            })
         try:
             if self.config.get('_map_profile'):
                 updates.pop('blind_zone.enabled', None)
@@ -1526,7 +1730,7 @@ class MatchLauncher(QMainWindow):
         self._append_log(
             f"配置已保存：己方{side_name}，输入={updates['global.camera_mode']}，"
             f"算法={updates['algorithm.mode']}，"
-            f"录像={'开' if updates['global.save_img'] else '关'}，"
+            f"录像={'开' if self.record_video_checkbox.isChecked() else '关'}，"
             f"录像目录={updates['recording.selected_root']}，"
             f"裁判通信={communication_name}"
         )
@@ -1539,40 +1743,76 @@ class MatchLauncher(QMainWindow):
         if self._process_is_running():
             QMessageBox.warning(self, "程序正在运行", "请先停止当前标定或比赛程序。")
             return
-        if self.calibration_strategy.currentData() != "two_layer_mask":
-            if not self._save_configuration(show_message=False):
-                return
-            message = (
-                "当前选择了三维 PnP。启动台已保存策略选择，但三维地标配对、PnP 求解和"
-                "比赛地形投影尚未接入；为避免误用双层矩阵，本次没有启动程序。"
-            )
-            self._append_log(message)
-            QMessageBox.warning(self, "三维标定尚未接入", message)
+        strategy = str(self.calibration_strategy.currentData() or "two_layer_mask")
+        if strategy not in ("two_layer_mask", "pnp_3d"):
+            QMessageBox.warning(self, "标定策略无效", f"未知标定策略：{strategy}")
             return
-        if kind != 'calibration':
-            side = 'R' if self.red_side.isChecked() else 'B'
+        side = 'R' if self.red_side.isChecked() else 'B'
+        is_pnp_solver = strategy == "pnp_3d" and kind == "calibration"
+        pose_path = None
+        if strategy == "pnp_3d":
+            try:
+                pose_path = (self._pnp_pose_path_for_side(side) if is_pnp_solver
+                             else self._pnp_match_pose_path(side))
+            except (IndexError, KeyError, ValueError) as error:
+                QMessageBox.warning(self, "PnP 位姿路径无效", str(error))
+                return
+        if kind != 'calibration' and strategy == "two_layer_mask":
             try:
                 validate_map_calibration(self.config['paths']['calibration']['red' if side == 'R' else 'blue'], map_binding(self.config, side))
             except ValueError as error:
                 self._append_log(str(error))
                 QMessageBox.warning(self, '请先完成新地图标定', str(error))
                 return
+        if kind != "calibration" and strategy == "pnp_3d":
+            if not pose_path.is_file():
+                side_name = "红方" if side == "R" else "蓝方"
+                QMessageBox.warning(
+                    self,
+                    "缺少 PnP 位姿文件",
+                    f"三维定位比赛需要当前己方（{side_name}）的位姿文件：\n{pose_path}\n\n"
+                    "请检查模拟位姿路径，或关闭 test_pnp 后标定生成正式位姿。",
+                )
+                return
         if not self._save_configuration(show_message=False):
             return
 
         clear_runtime_status()
-        script_name = "calibration.py" if kind == "calibration" else "main.py"
+        process_args = ["-u", "calibration.py" if kind == "calibration" else "main.py"]
+        process_directory = PROJECT_ROOT
+        if is_pnp_solver:
+            pairs_path = self._absolute_repo_path(self.pnp_pairs_path.text())
+            intrinsics_session = self._absolute_repo_path(self.pnp_intrinsics_session.text())
+            output_path = str(pose_path)
+            if not pairs_path.is_file():
+                QMessageBox.warning(self, "无法求解 PnP", f"地标配对文件不存在：\n{pairs_path}")
+                return
+            if not (intrinsics_session / "session.json").is_file():
+                QMessageBox.warning(self, "无法求解 PnP", f"内参采集目录缺少 session.json：\n{intrinsics_session}")
+                return
+            process_args = [
+                "-u", "-m", "tool.pnp_terrain_projection.solve_2027_landmarks",
+                "--pairs", str(pairs_path),
+                "--intrinsics-session", str(intrinsics_session),
+                "--output", output_path,
+                "--side", side,
+            ]
+            if self.pnp_allow_intrinsics_resize.isChecked():
+                process_args.append("--allow-intrinsics-resize")
+            if self.pnp_allow_test_fallback.isChecked():
+                process_args.append("--allow-test-fallback")
+            if self.pnp_undistorted_pixels.isChecked():
+                process_args.append("--undistorted-pixels")
+            if self.pnp_raycast.isChecked():
+                process_args.append("--raycast")
+            process_directory = REPO_ROOT
         self.process = QProcess(self)
         self.process_kind = kind
-        self.process.setWorkingDirectory(str(PROJECT_ROOT))
+        self.process.setWorkingDirectory(str(process_directory))
         self.process.setProcessChannelMode(QProcess.MergedChannels)
         environment = QProcessEnvironment.systemEnvironment()
         environment.insert("PYTHONUNBUFFERED", "1")
-        if _QT_SCALE_FACTOR_FROM_PARENT is None:
-            environment.remove("QT_SCALE_FACTOR")
-        else:
-            environment.insert("QT_SCALE_FACTOR", _QT_SCALE_FACTOR_FROM_PARENT)
-        if kind == "calibration":
+        if kind == "calibration" and not is_pnp_solver:
             preset_name = str(self.calibration_preset.currentData() or "").strip()
             if preset_name:
                 environment.insert(PRESET_ENVIRONMENT_VARIABLE, preset_name)
@@ -1581,9 +1821,10 @@ class MatchLauncher(QMainWindow):
         self.process.started.connect(self._process_started)
         self.process.finished.connect(self._process_finished)
         self.process.errorOccurred.connect(self._process_error)
-        self.process.start(sys.executable, ["-u", script_name])
+        self.process.start(sys.executable, process_args)
         self._set_action_state(True)
-        action = "标定" if kind == "calibration" else "比赛主程序"
+        action = "PnP 求解与网格首交验证" if is_pnp_solver else (
+            "标定" if kind == "calibration" else "比赛主程序")
         self._append_log(f"正在启动{action}...")
         self._poll_status()
 
@@ -1608,6 +1849,7 @@ class MatchLauncher(QMainWindow):
         self.process_kind = None
         self._set_action_state(False)
         self._refresh_calibration_presets()
+        self._update_calibration_strategy_fields()
         self._poll_status()
 
     def _process_error(self, error):
@@ -1793,6 +2035,8 @@ def main():
     parser.add_argument("--windowed", action="store_true", help="使用普通窗口而不是最大化")
     arguments = parser.parse_args()
 
+    QApplication.setAttribute(Qt.AA_EnableHighDpiScaling)
+    QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps)
     app = QApplication(sys.argv[:1])
     app.setApplicationName("Match Control Center")
     window = MatchLauncher()

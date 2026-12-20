@@ -274,9 +274,12 @@ class RadarFusionState:
             }
 
         payload = build_0305_payload(fused_positions, self.own_side)
-        send_allowed = payload is not None and not mismatch
+        test_only_vision = self.vision_meta.get('test_only') is True
+        send_allowed = payload is not None and not mismatch and not test_only_vision
         if mismatch:
             block_reason = 'configured_side_mismatch'
+        elif test_only_vision:
+            block_reason = 'test_only_vision_telemetry'
         elif payload is None:
             block_reason = 'all_positions_zero_or_stale'
         else:

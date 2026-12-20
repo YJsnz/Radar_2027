@@ -21,10 +21,20 @@ def normalize_transport_mode(value: object) -> str:
 
 class RefereeTransport:
     @staticmethod
-    def create(mode: str, side: str, on_referee_message: Optional[Callable] = None):
+    def create(
+        mode: str,
+        side: str,
+        on_referee_message: Optional[Callable] = None,
+        *,
+        telemetry_only: bool = False,
+    ):
         clean_mode = normalize_transport_mode(mode)
         if clean_mode == 'radio_ros':
-            return RadioRosTransport(side=side, on_referee_message=on_referee_message)
+            return RadioRosTransport(
+                side=side,
+                on_referee_message=on_referee_message,
+                telemetry_only=telemetry_only,
+            )
         return LegacySerialTransport(side=side)
 
 
@@ -60,9 +70,16 @@ class RadioRosTransport:
         except (ExternalShutdownException, KeyboardInterrupt):
             pass
 
-    def __init__(self, side: str, on_referee_message: Optional[Callable] = None):
+    def __init__(
+        self,
+        side: str,
+        on_referee_message: Optional[Callable] = None,
+        *,
+        telemetry_only: bool = False,
+    ):
         self.side = str(side)
         self.on_referee_message = on_referee_message
+        self.telemetry_only = bool(telemetry_only)
         self._lock = threading.Lock()
         self._node = None
         self._spin_thread = None
@@ -95,18 +112,19 @@ class RadioRosTransport:
             self._telemetry_publisher = node.create_publisher(
                 String, '/rm_radar_algorithm/telemetry', 10
             )
-            self._command_publisher = node.create_publisher(
-                String, '/rm_radar_algorithm/radar_cmd', 10
-            )
-            node.create_subscription(
-                String, '/rm_referee_serial_node/referee_bridge', self._on_bridge_message, 10
-            )
-            node.create_subscription(
-                String, '/rm_referee_serial_node/tx_frames', self._on_tx_message, 10
-            )
-            node.create_subscription(
-                String, '/rm_referee_serial_node/status', self._on_status_message, 10
-            )
+            if not self.telemetry_only:
+                self._command_publisher = node.create_publisher(
+                    String, '/rm_radar_algorithm/radar_cmd', 10
+                )
+                node.create_subscription(
+                    String, '/rm_referee_serial_node/referee_bridge', self._on_bridge_message, 10
+                )
+                node.create_subscription(
+                    String, '/rm_referee_serial_node/tx_frames', self._on_tx_message, 10
+                )
+                node.create_subscription(
+                    String, '/rm_referee_serial_node/status', self._on_status_message, 10
+                )
             self._node = node
             self._spin_thread = threading.Thread(
                 target=self._spin_node, args=(node,), name='radar-radio-ros', daemon=True
@@ -179,6 +197,8 @@ class RadioRosTransport:
         self._publish_json(self._telemetry_publisher, telemetry)
 
     def request_double_vulnerability(self, request_id: Optional[str] = None) -> Optional[str]:
+        if self.telemetry_only:
+            return None
         with self._lock:
             if self._pending:
                 return None
@@ -217,6 +237,7 @@ class RadioRosTransport:
             return {
                 'mode': self.mode,
                 'connected': self._node is not None,
+                'telemetry_only': self.telemetry_only,
                 'radio_online': status_age is not None and status_age <= 2.0,
                 'radio_status_age_sec': status_age,
                 'last_referee_packet_at': self._last_referee_packet_at,
