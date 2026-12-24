@@ -5,6 +5,27 @@ import cv2
 import numpy as np
 
 
+class AutoWhiteBalance:
+    """对未校正的 BGR 帧估计中性色，平滑通道增益，避免亮灯和背光主导估计。"""
+
+    def __init__(self):
+        self.gains = None
+        self.lut = None
+
+    def apply(self, image):
+        sample = image[::8, ::8].reshape(-1, 3)
+        low, high = sample.min(axis=1), sample.max(axis=1)
+        neutral = sample[(low >= 25) & (high < 240) & (low >= high * 0.5)]
+        if len(neutral) >= max(64, len(sample) // 50):
+            bgr = np.median(neutral, axis=0)
+            target = np.clip(bgr[1] / bgr, 0.65, 1.6)
+            self.gains = target if self.gains is None else 0.95 * self.gains + 0.05 * target
+            values = np.arange(256)[:, None, None] * self.gains
+            self.lut = np.minimum(np.rint(values), 255).astype(np.uint8)
+        if self.lut is not None:
+            cv2.LUT(image, self.lut, dst=image)
+
+
 class MindVisionCameraError(RuntimeError):
     """迈德威视相机初始化或取流失败。"""
 
@@ -106,6 +127,15 @@ class MindVisionCamera:
             "设置曝光时间",
         )
 
+        self.white_balance = None
+        if not self.is_mono:
+            if (getattr(capability.sIspCapacity, "bAutoWb", False)
+                    and self.sdk.CameraSetWbMode(self.handle, 1) == 0):
+                print("已启用相机 SDK 自动白平衡")
+            else:
+                self.white_balance = AutoWhiteBalance()
+                print("已启用软件自动白平衡（连续调整）")
+
         width = int(capability.sResolutionRange.iWidthMax)
         height = int(capability.sResolutionRange.iHeightMax)
         bytes_per_pixel = 1 if self.is_mono else 3
@@ -162,7 +192,10 @@ class MindVisionCamera:
         image = np.frombuffer(raw_view, dtype=np.uint8, count=required_bytes)
         if self.is_mono:
             return cv2.cvtColor(image.reshape(height, width), cv2.COLOR_GRAY2BGR)
-        return image.reshape(height, width, 3)
+        bgr = image.reshape(height, width, 3)
+        if self.white_balance is not None:
+            self.white_balance.apply(bgr)
+        return bgr
 
     def get_frame_with(self, consumer, frame_lock, timeout_ms=1000):
         """Run a consumer on the reused SDK output buffer while it is locked.
