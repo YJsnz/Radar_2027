@@ -44,3 +44,27 @@ for width, height in [(1920, 1080), (1440, 900), (1366, 768), (1024, 640),
         env=dict(os.environ, QT_QPA_PLATFORM="offscreen", QT_SCALE_FACTOR=scale),
         check=True, timeout=30,
     )
+
+
+def test_preview_skips_pose_and_match_settings():
+    script = """
+from unittest.mock import patch
+from launcher import QApplication, MatchLauncher
+app = QApplication([])
+window = MatchLauncher()
+for strategy in ('two_layer_mask', 'pnp_3d'):
+    window.calibration_strategy.setCurrentIndex(window.calibration_strategy.findData(strategy))
+    with patch('launcher.QProcess') as process, patch('launcher.clear_runtime_status'), patch.object(window, '_save_configuration') as save, patch.object(window, '_poll_status'):
+        window.preview_button.click()
+        save.assert_not_called()
+        assert process.return_value.start.call_args.args[1] == ['-u', 'main.py', '--image-only']
+        assert not window.preview_button.isEnabled()
+        window.process = None
+        window._set_action_state(False)
+"""
+    subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=Path(__file__).resolve().parents[1],
+        env=dict(os.environ, QT_QPA_PLATFORM="offscreen"),
+        check=True, timeout=30,
+    )

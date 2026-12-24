@@ -126,6 +126,22 @@ class _FakeStaticArmorDetector:
 
 
 class PipelineStateTests(unittest.TestCase):
+    def test_image_only_tracks_without_world_positions(self):
+        pipeline = TrackedRadarPipeline(
+            {"algorithm": {"vehicle_tracker": {"confirm_hits": 1}},
+             "blind_zone": {"enabled": False}},
+            _FakeCarDetector(), _FakeStaticArmorDetector(),
+            project_point=lambda point: None,
+            convert_map_point=lambda point: self.fail("unexpected map conversion"),
+            side="B",
+        )
+        frame = np.zeros((480, 640, 3), dtype=np.uint8)
+        for index in range(5):
+            result = pipeline.process(frame, index * 0.1)
+            self.assertFalse(any(target.valid for target in result.targets.values()))
+        self.assertEqual(result.diagnostics["visible_tracks"], 1)
+        self.assertTrue(result.annotated_image.any())
+
     def test_camera_overlay_hides_unconfirmed_and_lost_tracks(self):
         car_detector = _FakeCarDetector()
         config = {

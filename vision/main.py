@@ -103,6 +103,17 @@ if calibration_strategy not in ('two_layer_mask', 'pnp_3d'):
         f"未知标定策略 {calibration_strategy!r}；"
         "请在启动台选择“双层掩码”或“三维 PnP”。"
     )
+# 仅本次进程生效，不把调试模式写成比赛标定策略。
+image_only = '--image-only' in sys.argv[1:]
+if image_only:
+    calibration_strategy = None
+    config['blind_zone']['enabled'] = False
+    # 启动台只传入画面调试需要的选项，不改写比赛配置。
+    if 'YSU_PREVIEW_CAMERA' in os.environ:
+        config['global']['camera_mode'] = os.environ['YSU_PREVIEW_CAMERA']
+        config['global']['state'] = os.environ['YSU_PREVIEW_SIDE']
+        config['algorithm']['mode'] = os.environ['YSU_PREVIEW_ALGORITHM']
+        config['global']['test']['video_path'] = os.environ['YSU_PREVIEW_VIDEO']
 test_config = config.get('global', {}).get('test', {})
 use_test_image = isinstance(test_config, dict) and bool(test_config.get('use_test_image', False))
 _simulation_pose = simulation_pose_path(calibration_strategy, test_config)
@@ -169,7 +180,7 @@ for handled_signal in (signal.SIGINT, signal.SIGTERM):
     signal.signal(handled_signal, request_stop)
 
 
-referee_mode = normalize_transport_mode(config.get('referee', {}).get('transport', 'radio_ros'))
+referee_mode = 'disabled' if image_only else normalize_transport_mode(config.get('referee', {}).get('transport', 'radio_ros'))
 telemetry_rate_hz = min(max(float(config.get('referee', {}).get('telemetry_rate_hz', 20.0)), 1.0), 30.0)
 serial_requested = referee_mode == 'legacy_serial' and not test_only_pnp_pose
 referee_transport = None
@@ -248,7 +259,9 @@ if referee_mode == 'legacy_serial' and not test_only_pnp_pose:
         config['global']['use_serial'] = False  # 自动禁用旧串口功能
 else:
     ser1 = None
-    if test_only_pnp_pose:
+    if image_only:
+        print("无场地识别调试：不加载地图外参，不发送坐标或裁判命令，不录像")
+    elif test_only_pnp_pose:
         print("测试专用 PnP 位姿：关闭裁判串口和发送命令，仅发布 Dashboard 展示遥测")
     else:
         print("裁判通信模式: radio_ros（本项目不会打开裁判串口）")
@@ -258,7 +271,7 @@ report_runtime_status(
     serial_error=serial_error,
     referee_transport=referee_mode,
 )
-record_video = bool(
+record_video = not image_only and bool(
     config.get('recording', {}).get(
         'enabled', config.get('global', {}).get('save_img', False)
     )
@@ -521,6 +534,8 @@ def _same_car_box(car_box, cached_box):
 
 
 def project_image_point_to_map(point_x, point_y):
+    if calibration_strategy is None:
+        return None
     if calibration_strategy == 'pnp_3d':
         if pnp_runtime_projection is None:
             return None
@@ -2025,7 +2040,7 @@ else:
 if (referee_mode == 'radio_ros' and referee_transport is not None) or ser1 is not None:
     thread_list = threading.Thread(target=ser_send, daemon=True)
     thread_list.start()
-else:
+elif not image_only:
     print("裁判通信不可用；视觉推理继续运行")
 
 camera_image = None
@@ -2439,6 +2454,9 @@ def present_tracked_frame(
         )
         last_runtime_status_update = finished_at
 
+    if image_only:
+        show_image_only(camera_frame)
+        return
     _ = draw_information_ui(vulnerability, state, information_frame)
     cv2.putText(information_frame, "algorithm: hkust_tracker", (10, 330),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.65, (0, 255, 255), 2)
@@ -2454,6 +2472,16 @@ def present_tracked_frame(
 
     key = cv2.waitKey(1) & 0xFF
     if key in (27, ord('q')):
+        stop_requested = True
+
+
+def show_image_only(frame):
+    global stop_requested
+    preview = cv2.resize(frame, tuple(config['ui']['img_display_size']))
+    cv2.putText(preview, "IMAGE ONLY | NO MAP / NO TX", (12, 30),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 215, 255), 2)
+    cv2.imshow('img', preview)
+    if cv2.waitKey(1) & 0xFF in (27, ord('q')):
         stop_requested = True
 
 
@@ -2790,6 +2818,8 @@ while not stop_requested:
             if color_debug_text:
                 cv2.putText(img0, color_debug_text, (int(x0), int(y0 + h + 44)), cv2.FONT_HERSHEY_SIMPLEX,
                             0.5, (0, 255, 255), 1)
+            if image_only:
+                continue
             if projection_point_source == 'armor_bottom':
                 point_x = x0 + projection_armor_x_ratio * w
                 point_y = y0 + projection_armor_y_ratio * h
@@ -2920,6 +2950,9 @@ while not stop_requested:
         )
         last_runtime_status_update = te
     # 绘制UI
+    if image_only:
+        show_image_only(img0)
+        continue
     _ = draw_information_ui(vulnerability, state, information_ui_show)
     cv2.putText(information_ui_show, "vulnerability_chances: " + str(double_vulnerability_chance),
                 (10, 350),
@@ -2945,6 +2978,8 @@ while not stop_requested:
     if key in (27, ord('q')):
         stop_requested = True
 
+if thread_camera is not None:
+    thread_camera.join(timeout=3.0)
 close_video_recorder()
 if ser1 is not None and ser1.is_open:
     ser1.close()

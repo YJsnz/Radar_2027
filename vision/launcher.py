@@ -567,6 +567,10 @@ class MatchLauncher(QMainWindow):
         self.camera_mode.addItem("USB 相机", "video")
         self.camera_mode.addItem("测试视频 / 图片", "test")
         match_form.addRow("图像输入", self.camera_mode)
+        self.preview_button = QPushButton("无场地识别调试")
+        self.preview_button.setToolTip("只显示相机识别画面，不定位、不发送、不录像")
+        self.preview_button.clicked.connect(lambda: self._start_process("preview"))
+        match_form.addRow(self.preview_button)
 
         self.algorithm_mode = StyledComboBox()
         self.algorithm_mode.addItem("2131aef 视觉识别链路（默认）", "legacy")
@@ -1750,14 +1754,14 @@ class MatchLauncher(QMainWindow):
         side = 'R' if self.red_side.isChecked() else 'B'
         is_pnp_solver = strategy == "pnp_3d" and kind == "calibration"
         pose_path = None
-        if strategy == "pnp_3d":
+        if kind != "preview" and strategy == "pnp_3d":
             try:
                 pose_path = (self._pnp_pose_path_for_side(side) if is_pnp_solver
                              else self._pnp_match_pose_path(side))
             except (IndexError, KeyError, ValueError) as error:
                 QMessageBox.warning(self, "PnP 位姿路径无效", str(error))
                 return
-        if kind != 'calibration' and strategy == "two_layer_mask":
+        if kind == 'match' and strategy == "two_layer_mask":
             try:
                 test = self.config['global'].get('test', {})
                 fixed_image = isinstance(test, dict) and test.get('use_test_image', False)
@@ -1770,7 +1774,7 @@ class MatchLauncher(QMainWindow):
                 self._append_log(str(error))
                 QMessageBox.warning(self, '请先完成新地图标定', str(error))
                 return
-        if kind != "calibration" and strategy == "pnp_3d":
+        if kind == "match" and strategy == "pnp_3d":
             if not pose_path.is_file():
                 side_name = "红方" if side == "R" else "蓝方"
                 QMessageBox.warning(
@@ -1780,12 +1784,15 @@ class MatchLauncher(QMainWindow):
                     "请检查模拟位姿路径，或关闭 test_pnp 后标定生成正式位姿。",
                 )
                 return
-        if not self._save_configuration(show_message=False):
+        if kind != "preview" and not self._save_configuration(show_message=False):
             return
 
         clear_runtime_status()
         process_args = ["-u", "calibration.py" if kind == "calibration" else "main.py"]
         process_directory = PROJECT_ROOT
+        if kind == "preview":
+            process_args.append("--image-only")
+            self._append_log("本次只调试识别，不定位、不发送、不录像。")
         if is_pnp_solver:
             pairs_path = self._absolute_repo_path(self.pnp_pairs_path.text())
             intrinsics_session = self._absolute_repo_path(self.pnp_intrinsics_session.text())
@@ -1818,6 +1825,11 @@ class MatchLauncher(QMainWindow):
         self.process.setProcessChannelMode(QProcess.MergedChannels)
         environment = QProcessEnvironment.systemEnvironment()
         environment.insert("PYTHONUNBUFFERED", "1")
+        if kind == "preview":
+            environment.insert("YSU_PREVIEW_CAMERA", str(self.camera_mode.currentData()))
+            environment.insert("YSU_PREVIEW_SIDE", side)
+            environment.insert("YSU_PREVIEW_ALGORITHM", str(self.algorithm_mode.currentData()))
+            environment.insert("YSU_PREVIEW_VIDEO", self.test_video.text().strip())
         if kind == "calibration" and not is_pnp_solver:
             preset_name = str(self.calibration_preset.currentData() or "").strip()
             if preset_name:
@@ -1830,12 +1842,16 @@ class MatchLauncher(QMainWindow):
         self.process.start(sys.executable, process_args)
         self._set_action_state(True)
         action = "PnP 求解与网格首交验证" if is_pnp_solver else (
-            "标定" if kind == "calibration" else "比赛主程序")
+            self._process_label())
         self._append_log(f"正在启动{action}...")
         self._poll_status()
 
+    def _process_label(self):
+        return {"calibration": "标定程序", "preview": "无场地识别调试"}.get(
+            self.process_kind, "比赛主程序")
+
     def _process_started(self):
-        action = "标定程序" if self.process_kind == "calibration" else "比赛主程序"
+        action = self._process_label()
         self._append_log(f"{action}已启动，PID={int(self.process.processId())}")
 
     def _read_process_output(self):
@@ -1846,7 +1862,7 @@ class MatchLauncher(QMainWindow):
             self._append_log(line, include_time=False)
 
     def _process_finished(self, exit_code, exit_status):
-        action = "标定程序" if self.process_kind == "calibration" else "比赛主程序"
+        action = self._process_label()
         self._append_log(f"{action}已结束，退出码={exit_code}")
         clear_runtime_status()
         if self.process is not None:
@@ -1887,6 +1903,7 @@ class MatchLauncher(QMainWindow):
         self.settings_shell.setEnabled(not running)
         self.save_button.setEnabled(not running)
         self.calibrate_button.setEnabled(not running)
+        self.preview_button.setEnabled(not running)
         self.start_button.setEnabled(not running)
         self.stop_button.setEnabled(running)
 
@@ -1901,7 +1918,9 @@ class MatchLauncher(QMainWindow):
             status = {}
 
         if running:
-            if status.get("phase") == "running":
+            if self.process_kind == "preview":
+                self.program_status.set_status("识别调试 · 不发送", "warning")
+            elif status.get("phase") == "running":
                 self.program_status.set_status("比赛运行中", "good")
             elif self.process_kind == "calibration":
                 self.program_status.set_status("标定进行中", "warning")
@@ -1939,6 +1958,9 @@ class MatchLauncher(QMainWindow):
         else:
             self.camera_status.set_status(f"{mode_name} · 待启动", "neutral")
 
+        if running and self.process_kind == "preview":
+            self.referee_status.set_status("调试 · 通信关闭", "neutral")
+            return
         if self.referee_mode.currentData() == "radio_ros":
             if not running:
                 self.referee_status.set_status("无线电 ROS2 · 待启动", "neutral")
