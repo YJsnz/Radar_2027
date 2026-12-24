@@ -33,12 +33,13 @@ from utils.torch_utils import select_device
 from utils.plots import Annotator
 from models.common import DetectMultiBackend, get_tensorrt_logger
 from utils.augmentations import letterbox
+from armor_engine_cache import armor_cache_path
 from cvcuda_preprocess import CVCudaPreprocessor
 from cuda_kernel_preprocess import CudaKernelPreprocessor
 
 
 def _resolve_tensorrt_engine(weights_path, device):
-    """Rebuild a stale static TensorRT engine from its adjacent ONNX file."""
+    """优先加载本机动态装甲板缓存，静态引擎仍从同名 ONNX 重建。"""
     engine_path = Path(weights_path).expanduser()
     if engine_path.suffix.lower() != '.engine' or not engine_path.is_file():
         return weights_path
@@ -58,6 +59,14 @@ def _resolve_tensorrt_engine(weights_path, device):
                 return runtime.deserialize_cuda_engine(path.read_bytes()) is not None
         except Exception:
             return False
+
+    if engine_path.resolve() == FILE.parent / 'models/armor_batch.engine':
+        weights = engine_path.with_name('armor.pt')
+        if weights.is_file():
+            cached = armor_cache_path(weights.resolve(), trt.__version__, torch.cuda.get_device_capability(device))
+            if can_load(cached):
+                LOGGER.info(f"使用本机动态装甲板引擎: {cached}")
+                return str(cached)
 
     if can_load(engine_path):
         return str(engine_path)
@@ -454,6 +463,12 @@ class YOLOv5Detector:
         images = list(images)
         if not images:
             return []
+        # 超过 TensorRT profile 上限时分批，保持返回顺序与车辆 ROI 一致。
+        if self.model.engine and self.supports_dynamic_batch:
+            limit = self.model.batch_size
+            if len(images) > limit:
+                return [result for start in range(0, len(images), limit)
+                        for result in self.predict_batch(images[start:start + limit])]
         if len(images) > 1 and not self.supports_dynamic_batch:
             raise RuntimeError('当前装甲模型后端不支持动态 batch')
 

@@ -39,3 +39,34 @@ def test_bulk_decode_matches_per_value_legacy_behavior(device):
     actual = detector._decode_detection_rows(det, include_annotations=True)
 
     assert actual == expected
+
+
+def test_dynamic_armor_cache_separates_weights_and_runtime(tmp_path):
+    from armor_engine_cache import armor_cache_path
+
+    weights = tmp_path / "models" / "armor.pt"
+    weights.parent.mkdir()
+    weights.write_bytes(b"first")
+    cached = armor_cache_path(weights, "11.1", (8, 9))
+    assert cached != armor_cache_path(weights, "11.0", (8, 9))
+    assert cached != armor_cache_path(weights, "11.1", (8, 6))
+    weights.write_bytes(b"second")
+    assert cached != armor_cache_path(weights, "11.1", (8, 9))
+
+
+def test_dynamic_batch_splits_without_reordering():
+    from types import SimpleNamespace
+
+    detector = YOLOv5Detector.__new__(YOLOv5Detector)
+    detector.cuda_kernel_preprocessor = None
+    detector.model = SimpleNamespace(engine=True, pt=False, jit=False, dynamic=True, batch_size=16)
+    batches = []
+
+    def predict_chunk(images):
+        batches.append(len(images))
+        return images
+
+    detector.predict_batch = predict_chunk
+    images = list(range(33))
+    assert YOLOv5Detector.predict_batch(detector, images) == images
+    assert batches == [16, 16, 1]

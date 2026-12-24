@@ -21,7 +21,9 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2] / "vision"
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--weights", type=Path, default=PROJECT_ROOT / "models/armor.pt")
-    parser.add_argument("--output", type=Path, default=PROJECT_ROOT / "models/armor_batch.engine")
+    destination = parser.add_mutually_exclusive_group()
+    destination.add_argument("--output", type=Path, default=PROJECT_ROOT / "models/armor_batch.engine")
+    destination.add_argument("--local-cache", action="store_true", help="写入视觉运行时的本机缓存")
     parser.add_argument("--device", default="0")
     parser.add_argument("--workspace", type=int, default=4)
     args = parser.parse_args()
@@ -30,6 +32,14 @@ def main() -> int:
     output = args.output.resolve()
     if not weights.is_file():
         parser.error(f"weights not found: {weights}")
+    if args.local_cache:
+        if weights != (PROJECT_ROOT / "models/armor.pt").resolve():
+            parser.error("--local-cache 仅适用于项目默认 armor.pt")
+        sys.path.insert(0, str(PROJECT_ROOT))
+        import tensorrt as trt
+        import torch
+        from armor_engine_cache import armor_cache_path
+        output = armor_cache_path(weights, trt.__version__, torch.cuda.get_device_capability(int(args.device)))
     output.parent.mkdir(parents=True, exist_ok=True)
 
     with tempfile.TemporaryDirectory(prefix="armor-batch-") as directory:
