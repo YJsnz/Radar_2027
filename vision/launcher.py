@@ -1759,7 +1759,13 @@ class MatchLauncher(QMainWindow):
                 return
         if kind != 'calibration' and strategy == "two_layer_mask":
             try:
-                validate_map_calibration(self.config['paths']['calibration']['red' if side == 'R' else 'blue'], map_binding(self.config, side))
+                test = self.config['global'].get('test', {})
+                fixed_image = isinstance(test, dict) and test.get('use_test_image', False)
+                validate_map_calibration(
+                    self.config['paths']['calibration']['red' if side == 'R' else 'blue'],
+                    map_binding(self.config, side),
+                    camera_mode='test' if fixed_image else self.camera_mode.currentData(),
+                )
             except ValueError as error:
                 self._append_log(str(error))
                 QMessageBox.warning(self, '请先完成新地图标定', str(error))

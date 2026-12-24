@@ -12,7 +12,7 @@ def calibration_points_path(matrix_path):
     return matrix_path.with_name(f"{matrix_path.stem}_points.npz")
 
 
-def validate_map_calibration(matrix_path, map_binding):
+def validate_map_calibration(matrix_path, map_binding, *, camera_mode=None):
     """在打开设备前拒绝缺失、跨地图／阵营或矩阵与档案不配套的结果。"""
     if map_binding is None:
         return
@@ -25,6 +25,16 @@ def validate_map_calibration(matrix_path, map_binding):
             binding = json.loads(str(np.asarray(points['map_binding']).item()))
             if binding != map_binding:
                 raise ValueError('地图／掩码／点位版本或阵营与矩阵档案不匹配，必须重新标定')
+            if camera_mode is not None:
+                saved_mode = str(points['camera_mode'].item())
+                if saved_mode != camera_mode:
+                    width = int(points['image_width'].item())
+                    height = int(points['image_height'].item())
+                    raise ValueError(
+                        f'地图外参与输入不匹配，已保存 {saved_mode} {width}×{height}，'
+                        f'当前选择 {camera_mode}。请保持当前阵营和输入，点击“开始标定”'
+                        '并保存双层掩码地图外参，或切回原输入。'
+                    )
             expected_hash = str(np.asarray(points['matrix_sha256']).item())
             if hashlib.sha256(matrix_path.read_bytes()).hexdigest() != expected_hash:
                 raise ValueError('矩阵文件与标定点档案校验值不同')

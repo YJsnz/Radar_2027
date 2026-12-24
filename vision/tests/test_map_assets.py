@@ -100,7 +100,9 @@ def test_bound_pair_accepts_correct_side_and_rejects_other_side_and_tampering(tm
     profile = load_profile(PROFILE)
     binding = profile_binding(profile, 'B')
     path = write_fixture(tmp_path, binding)
-    validate_map_calibration(path, binding)
+    validate_map_calibration(path, binding, camera_mode='mindvision')
+    with pytest.raises(ValueError, match='mindvision 1280×1024.*test.*开始标定'):
+        validate_map_calibration(path, binding, camera_mode='test')
     validate_camera_calibration(path, 'mindvision', (1024, 1280, 3), map_binding=binding)
     with pytest.raises(ValueError, match='不匹配'):
         validate_map_calibration(path, profile_binding(profile, 'R'))

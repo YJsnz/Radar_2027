@@ -200,7 +200,10 @@ state = config['global']['state']  # R:红方/B:蓝方
 active_map_binding = map_binding(config, state)
 if calibration_strategy == 'two_layer_mask':
     try:
-        validate_map_calibration(config['paths']['calibration']['red' if state == 'R' else 'blue'], active_map_binding)
+        validate_map_calibration(
+            config['paths']['calibration']['red' if state == 'R' else 'blue'],
+            active_map_binding, camera_mode=camera_mode,
+        )
     except ValueError as error:
         print(f'拒绝启动比赛定位：{error}')
         report_runtime_status(phase='blocked', camera_ready=False, camera_error=str(error), recording=False)
@@ -2039,6 +2042,16 @@ def run_camera_worker(target, *args):
         detail = str(error) or error.__class__.__name__
         set_camera_error(f"图像输入启动失败: {detail}")
 
+def stop_camera_after_calibration_error(detail):
+    # 分辨率和内参要等首帧才能确认。先让采集线程释放 SDK 缓冲区，再退出。
+    global stop_requested
+    stop_requested = True
+    if thread_camera is not None:
+        thread_camera.join(timeout=3.0)
+    set_camera_error(detail)
+
+
+thread_camera = None
 if camera_mode == 'test':
     # 固定图片开关优先，其次使用测试视频，最后回落到静态图片
     test_cfg = config.get('global', {}).get('test', {}) if isinstance(config.get('global', {}).get('test', {}), dict) else {}
@@ -2117,8 +2130,7 @@ if (calibration_strategy == 'two_layer_mask'
         )
     except ValueError as error:
         detail = f"新相机尚未完成匹配标定：{error}。请先运行 calibration.py 重新标定。"
-        print(detail)
-        set_camera_error(detail)
+        stop_camera_after_calibration_error(detail)
         report_runtime_status(
             phase="stopped",
             stopped_at=time.time(),
@@ -2165,8 +2177,7 @@ if calibration_strategy == 'pnp_3d':
         )
     except (ValueError, OSError, RuntimeError) as error:
         detail = f"PnP 地形投影初始化失败：{error}"
-        print(detail)
-        set_camera_error(detail)
+        stop_camera_after_calibration_error(detail)
         report_runtime_status(
             phase="blocked",
             stopped_at=time.time(),
