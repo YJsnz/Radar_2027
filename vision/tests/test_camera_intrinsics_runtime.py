@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 import yaml
@@ -83,3 +84,14 @@ def test_candidate_mode_still_rejects_wrong_sdk_product_name(tmp_path):
 
     with pytest.raises(CameraIntrinsicsError, match="SDK 产品型号"):
         RuntimeCameraIntrinsics.load(config_path)
+
+
+def test_repository_intrinsics_profile_is_self_contained(tmp_path):
+    # 模拟只部署视觉运行配置，避免误依赖开发机上的 tool/data 采集目录。
+    from shutil import copy2, copytree
+
+    root = Path(__file__).resolve().parents[1]
+    config = copy2(root / "intrinsic_runtime.yaml", tmp_path)
+    copytree(root / "intrinsics", tmp_path / "intrinsics")
+    runtime = RuntimeCameraIntrinsics.load(config)
+    assert runtime.report["camera_info"] == runtime.camera_info

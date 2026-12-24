@@ -1,0 +1,361 @@
+{
+  "rms_px": 0.43844706783343845,
+  "std_intrinsics": [
+    5.233255330396744,
+    5.283360076812231,
+    1.8170574756326543,
+    1.3189040046873126,
+    0.004175790503329831,
+    0.04290130480792133,
+    0.00015646950060295553,
+    0.00022231440639967063,
+    0.13627723173936104,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+  ],
+  "per_view_rms_px": [
+    0.4804883671771682,
+    0.423416471841102,
+    0.2916676637017085,
+    0.33770957049095307,
+    0.35576110982845544,
+    0.3714997956425205,
+    0.4465303119700986,
+    0.2958496449244693,
+    0.22191195984426157,
+    0.33348937929009353,
+    0.40677714892944605,
+    0.2585484955936301,
+    0.17245688423072522,
+    0.4060415889776278,
+    0.36787833197836173,
+    0.4547123895952067,
+    0.566617100609596,
+    0.5162186790985653,
+    0.4203654218953434,
+    0.3138274147159868,
+    0.384518295769192,
+    0.4424847038583511,
+    0.49449673473693057,
+    0.47678645699505756,
+    0.5348951554773316,
+    0.43644533673384983,
+    0.528486527078879,
+    0.4474758886347374,
+    0.405395665250165,
+    0.33882242562810144,
+    0.2539639289479453,
+    0.26179394042331267,
+    0.24167128675861016,
+    0.39352314456213383,
+    0.6276849453918242,
+    0.8482595186293306,
+    0.508317594767213,
+    0.3333947151926284,
+    0.5303757815750597,
+    0.7582943102852054
+  ],
+  "warnings": [
+    "未完整记录镜头与对焦信息",
+    "SDK 实际产品名与 YAML 目标型号不一致，请核对实物及厂商命名"
+  ],
+  "schema": "shark.radar.camera_intrinsics.v1",
+  "metadata": {
+    "camera_mode": "mindvision",
+    "device": {
+      "friendly_name": "MV-SUA133GC#0",
+      "serial": "048170110020",
+      "product_name": "MV-SUA133GC",
+      "driver_version": "1.0.0.0",
+      "sensor_type": "CMOS 1.3M",
+      "port_type": "USB3.0"
+    },
+    "output_format": "BGR8",
+    "mono_sensor": false,
+    "exposure_us": 11001.6826171875,
+    "analog_gain": 64,
+    "sdk_version": "2.1.0.37",
+    "resolution": {
+      "iIndex": 0,
+      "uBinSumMode": 0,
+      "uBinAverageMode": 0,
+      "uSkipMode": 0,
+      "uResampleMask": 0,
+      "iHOffsetFOV": 0,
+      "iVOffsetFOV": 0,
+      "iWidthFOV": 1280,
+      "iHeightFOV": 1024,
+      "iWidth": 1280,
+      "iHeight": 1024,
+      "iWidthZoomHd": 0,
+      "iHeightZoomHd": 0,
+      "iWidthZoomSw": 0,
+      "iHeightZoomSw": 0
+    },
+    "expected_model": "MV-SUA133GC-T",
+    "acquired_at": "2026-11-19T09:31:15.003456+00:00",
+    "timestamp_basis": "host_receive_after_buffer",
+    "image_size": [
+      1280,
+      1024
+    ],
+    "lens": "",
+    "focus": ""
+  },
+  "board": {
+    "columns": 11,
+    "rows": 8,
+    "square_size_mm": 17
+  },
+  "opencv_version": "4.8.0",
+  "calibration_flags": 0,
+  "distortion_order": [
+    "k1",
+    "k2",
+    "p1",
+    "p2",
+    "k3"
+  ],
+  "camera_info": {
+    "image_width": 1280,
+    "image_height": 1024,
+    "camera_name": "mindvision_048170110020",
+    "distortion_model": "plumb_bob",
+    "camera_matrix": {
+      "rows": 3,
+      "cols": 3,
+      "data": [
+        1474.4562839932084,
+        0.0,
+        638.7126513638118,
+        0.0,
+        1487.3638822402113,
+        498.6650107876418,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    "distortion_coefficients": {
+      "rows": 1,
+      "cols": 5,
+      "data": [
+        -0.09070764360758204,
+        -0.030068634838213707,
+        0.0015165105351871758,
+        -0.0034894194778448307,
+        0.4850620384199196
+      ]
+    },
+    "rectification_matrix": {
+      "rows": 3,
+      "cols": 3,
+      "data": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    "projection_matrix": {
+      "rows": 3,
+      "cols": 4,
+      "data": [
+        1474.4562839932084,
+        0.0,
+        638.7126513638118,
+        0.0,
+        0.0,
+        1487.3638822402113,
+        498.6650107876418,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0
+      ]
+    }
+  },
+  "coverage_percent": [
+    100,
+    100,
+    100,
+    100
+  ],
+  "physical_validation_required": true,
+  "views": [
+    {
+      "file": "images/view_0005.png",
+      "sha256": "29153f7fd1c2c2daabf0cc4ca9ea9ca334b630e50cfb7a091ccef1cd593c2606"
+    },
+    {
+      "file": "images/view_0007.png",
+      "sha256": "baee8c132a2d48e22f03e13af08fcd2270e09510b0b13f6c54abc4fa4912a30f"
+    },
+    {
+      "file": "images/view_0008.png",
+      "sha256": "fe7d17ae980f25a878460c5fabe5a663489a716507cb68150f18ccafafb293e7"
+    },
+    {
+      "file": "images/view_0015.png",
+      "sha256": "0d6794679d1444b3c48528eff99a5fa36b9837dc2f2848f38993263ba01026bf"
+    },
+    {
+      "file": "images/view_0016.png",
+      "sha256": "024c11c07e8abc0c472e3a7870ed990c30dd0aa578aa8a3b06b49cd68c4c61f7"
+    },
+    {
+      "file": "images/view_0017.png",
+      "sha256": "87b16de752f0d93546461302327c73c3318f727a12f99258df1c5310234f5043"
+    },
+    {
+      "file": "images/view_0018.png",
+      "sha256": "030980b474a6de10abb192ab68576ffe2420d98da98c84cd4fb016ab88588055"
+    },
+    {
+      "file": "images/view_0020.png",
+      "sha256": "9333132449a700ba6ff4acdd504732e79235b218fde050fd381f22f356efa16e"
+    },
+    {
+      "file": "images/view_0021.png",
+      "sha256": "22c54c2ff147d884ec727da8477842e1c9f89198cf35b82431827d1990ed294c"
+    },
+    {
+      "file": "images/view_0022.png",
+      "sha256": "ec3e3f85e89261f4dbfbbd7516e6813e24ab7690dc04dafb89b14d27dfde1885"
+    },
+    {
+      "file": "images/view_0033.png",
+      "sha256": "a39fda56930414933d2068a465c0224eb8e95d79b54eaaac9a635b970170c67a"
+    },
+    {
+      "file": "images/view_0034.png",
+      "sha256": "7a9c2b7d02de224290fa4167cab28ec28d676012a97efefbe5c4350f4ec3a5ee"
+    },
+    {
+      "file": "images/view_0035.png",
+      "sha256": "0773b5c500892702696030f413644f6119e09340cbea9ea607941f543f5a4938"
+    },
+    {
+      "file": "images/view_0036.png",
+      "sha256": "90cf216ba40a9c95a2ed2f83971fa5d9f3cf41677c6ceb6bc81b9c419bf59917"
+    },
+    {
+      "file": "images/view_0037.png",
+      "sha256": "6f793d29c60ee0f01b369c795adbe235fd4e0010ff95ebc9bf6a11890143899a"
+    },
+    {
+      "file": "images/view_0038.png",
+      "sha256": "51f5ee507637b04c0835f8346aecc58bbdac88619e8c555f7cd540dd6a02e9f2"
+    },
+    {
+      "file": "images/view_0039.png",
+      "sha256": "eb563c528c7c60bcbd3ede5ee8accf0c8cbb55d062f58b7adb1e048d36b913af"
+    },
+    {
+      "file": "images/view_0042.png",
+      "sha256": "06b38b70dafbd430551c7d6e071641dbeaea9ba2cd3eb257565baf9493826d3a"
+    },
+    {
+      "file": "images/view_0043.png",
+      "sha256": "8a01355e4787bf84c255742e594ea9499625c67dcc2b1e54e6c4950ec91feb99"
+    },
+    {
+      "file": "images/view_0044.png",
+      "sha256": "fcef9cc8cba370ee951b316e7fcb03b34c20192ea4aca20a45d65ffc3b0c4048"
+    },
+    {
+      "file": "images/view_0045.png",
+      "sha256": "2921ff768d90301e0de37002c3c232e1affdd6d96967d3e352974fae5af61207"
+    },
+    {
+      "file": "images/view_0046.png",
+      "sha256": "4531144e97b3fb52a16b4976d6df93cf0ff0a0e526331245acc036b84ba39ce1"
+    },
+    {
+      "file": "images/view_0047.png",
+      "sha256": "2e714b7ccd0ef796c8e8e5d7d67a0e58d09f9576b5a1fa458bed848cdfc787a2"
+    },
+    {
+      "file": "images/view_0048.png",
+      "sha256": "970ef71da213aba11affa95033c3ae14f50da32d06bd1651f5c6348a11f99388"
+    },
+    {
+      "file": "images/view_0049.png",
+      "sha256": "114523222e59c073d5f8185ab2c520c6d74a8e12c3abf7ca3c257902e0dd96fc"
+    },
+    {
+      "file": "images/view_0051.png",
+      "sha256": "f6055ef3f88e1bcd779674b6fb365f25bb3d06d9731f3c7a927a768b73b92690"
+    },
+    {
+      "file": "images/view_0057.png",
+      "sha256": "67d7e8f775a14c27643932cad4a34a90a5e3c2b60dfccf85a932d4f08345adf1"
+    },
+    {
+      "file": "images/view_0058.png",
+      "sha256": "1c7af2a10b5d27f80de42d16e10424d3475eb2c2791f286bec2e074e0a243614"
+    },
+    {
+      "file": "images/view_0059.png",
+      "sha256": "790e3628d6ed9c22d61095f7b0ff51c9423e7c4d6c153dec3eb99db225f214a8"
+    },
+    {
+      "file": "images/view_0071.png",
+      "sha256": "786d21e4fc4eddb9b3ea93159abf43d45ee0a0e55f5d754c40f01c8f3878d3e4"
+    },
+    {
+      "file": "images/view_0072.png",
+      "sha256": "17aa0230ae2f909a40c29546e69c923eea94b8b260982b7b852b3a2760925f6a"
+    },
+    {
+      "file": "images/view_0073.png",
+      "sha256": "76ede8c5ed391722e1b31f94ac0a645e5ae6c075c3594d558dc5e5f406e602e3"
+    },
+    {
+      "file": "images/view_0074.png",
+      "sha256": "e6d0f5eb0ad07123406427149300bfd9050c760a9e0e88e6b822a9697e9e469f"
+    },
+    {
+      "file": "images/view_0075.png",
+      "sha256": "9f4bce7eff62c1158fe8a7d1e7e880ac2bc8285675d359059a2b8840c58a748d"
+    },
+    {
+      "file": "images/view_0076.png",
+      "sha256": "82bafbf804f7f97c89e8fba4504833558233093947ba14fb6801bd5de1aaba30"
+    },
+    {
+      "file": "images/view_0077.png",
+      "sha256": "2418e90231cb52c20aadf10b5248458fb95171e13b663ce46f945428ae14c327"
+    },
+    {
+      "file": "images/view_0078.png",
+      "sha256": "283bc7600f6247f52d11f0285c1949a7feba80c86bb1738c5aa729a6a7810d81"
+    },
+    {
+      "file": "images/view_0079.png",
+      "sha256": "7941692665c3839e0eba9e13ec66ad82c8c080aefd91af71e9530e4dddc1edc0"
+    },
+    {
+      "file": "images/view_0080.png",
+      "sha256": "79e6485663989a273120911322f59a9162fbd25c1dfab8bd50a837e2e2ee58cb"
+    },
+    {
+      "file": "images/view_0081.png",
+      "sha256": "fc1642350fcda5394709fe217df7a247ecc6c91aa7ade452bd82afa81a6e230b"
+    }
+  ],
+  "config_sha256": "0e3e403be3e0b48339433199cf86f1c6db16ed08206d7d026a33c171db53fdd7"
+}
